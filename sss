@@ -1,17 +1,14 @@
 --[[ BZX HUB - FERAL Animal Survival
 	RightControl = show/hide panel
-
 	Dibuat dari info publik game FERAL Animal Survival (wolf/deer, hunt, grow,
 	food/water, Amber), BUKAN dari menonton video Anda - saya tidak bisa
 	membuka YouTube. Fitur interaksi (makan/minum/berburu) memakai
 	ProximityPrompt generik lewat fireproximityprompt, karena itu cara umum
 	game seperti ini bekerja, tanpa menebak nama RemoteEvent.
-
 	Kalau ada yang tidak cocok dengan videonya, pakai tab Scan untuk
 	mengekspor data nyata dari game ini, lalu kirim ke saya untuk disesuaikan
 	- sama seperti proses yang kita pakai di script Rhythm kemarin.
 ]]
-
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("RunService")
@@ -22,9 +19,7 @@ local ProximityPromptService = game:GetService("ProximityPromptService")
 local CoreGui = game:GetService("CoreGui")
 local LP = Players.LocalPlayer
 local Cam = workspace.CurrentCamera
-
 pcall(function() CoreGui.BZX_Feral:Destroy() end)
-
 local S = {
 	-- ESP
 	PlayerESP = false, FoodESP = false, WaterESP = false,
@@ -42,14 +37,14 @@ local S = {
 	AutoInteract = false, InteractMode = 1, -- 1 Semua, 2 Makan, 3 Minum, 4 Berburu
 	InteractDist = 14, AutoWalk = true,
 	AntiAFK = true,
+	-- auto gift
+	AutoGift = false, GiftDist = 25, GiftWalk = true,
 	-- anti lag
 	NoPost = false, NoShadows = false, LowQuality = false, NoParticles = false,
 	HideOthers = false, FPSUnlock = false, FPSCap = 0,
 	Panel = true,
 }
-
 local ConfigFolder = "BZX_Feral_Configs"
-
 -- ========== THEME / UI HELPERS (sama seperti hub lain) ==========
 local T = {
 	Panel = Color3.fromRGB(24, 24, 26), PanelT = 0.12,
@@ -73,10 +68,8 @@ local function Label(parent, txt, size, pos, ts, color, font)
 		TextColor3 = color or T.Text, Font = font or Enum.Font.GothamMedium,
 		BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left}, parent)
 end
-
 local SG = New("ScreenGui", {Name = "BZX_Feral", ResetOnSpawn = false, IgnoreGuiInset = true,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999999999}, CoreGui)
-
 local FULL = UDim2.new(0, 620, 0, 440)
 local Main = New("Frame", {Size = FULL, Position = UDim2.new(0.5, -310, 0.5, -220),
 	BackgroundColor3 = T.Panel, BackgroundTransparency = T.PanelT, BorderSizePixel = 0,
@@ -85,7 +78,6 @@ Corner(Main, UDim.new(0, 14))
 New("UIStroke", {Color = T.Text, Transparency = 0.9}, Main)
 Label(Main, "BZX HUB", UDim2.new(1, -90, 0, 22), UDim2.new(0, 18, 0, 8), 15, T.Text, Enum.Font.GothamBold)
 Label(Main, "FERAL Animal Survival", UDim2.new(1, -90, 0, 16), UDim2.new(0, 18, 0, 29), 12, T.Sub)
-
 local function TitleBtn(txt, x)
 	local b = New("TextButton", {Text = txt, Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(1, x, 0, 12),
 		BackgroundTransparency = 1, TextColor3 = T.Sub, TextSize = 20, Font = Enum.Font.GothamBold}, Main)
@@ -95,7 +87,6 @@ local function TitleBtn(txt, x)
 end
 local Close = TitleBtn("×", -40)
 local Minimize = TitleBtn("–", -72)
-
 local Side = New("Frame", {Size = UDim2.new(0, 156, 1, -70), Position = UDim2.new(0, 12, 0, 58), BackgroundTransparency = 1}, Main)
 local PageTitle = Label(Main, "Visual", UDim2.new(1, -196, 0, 34), UDim2.new(0, 182, 0, 54), 26, T.Text, Enum.Font.GothamBold)
 local Content = New("ScrollingFrame", {Size = UDim2.new(1, -194, 1, -104), Position = UDim2.new(0, 182, 0, 94),
@@ -104,7 +95,6 @@ local Layout = New("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padd
 Layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
 end)
-
 local minimized = false
 Close.MouseButton1Click:Connect(function() Main.Visible = false S.Panel = false end)
 Minimize.MouseButton1Click:Connect(function()
@@ -112,7 +102,6 @@ Minimize.MouseButton1Click:Connect(function()
 	Side.Visible, PageTitle.Visible, Content.Visible = not minimized, not minimized, not minimized
 	Tw(Main, 0.2, {Size = minimized and UDim2.new(0, 620, 0, 52) or FULL})
 end)
-
 local function Notif(t)
 	local n = New("Frame", {Size = UDim2.new(0, 230, 0, 34), Position = UDim2.new(1, -245, 0, 48),
 		BackgroundColor3 = T.Panel, BackgroundTransparency = 0.1, BorderSizePixel = 0}, SG)
@@ -120,19 +109,16 @@ local function Notif(t)
 	Label(n, t, UDim2.new(1, -16, 1, 0), UDim2.new(0, 10, 0, 0), 12)
 	task.delay(1.8, function() n:Destroy() end)
 end
-
 local function Row(h)
 	local f = New("Frame", {Size = UDim2.new(1, -6, 0, h), BackgroundColor3 = T.Row, BackgroundTransparency = T.RowT, BorderSizePixel = 0}, Content)
 	Corner(f)
 	return f
 end
-
 local function Section(txt)
 	local f = Row(38)
 	Label(f, txt, UDim2.new(1, -40, 1, -2), UDim2.new(0, 14, 0, 0), 14)
 	New("Frame", {Size = UDim2.new(1, -24, 0, 1), Position = UDim2.new(0, 12, 1, -2), BackgroundColor3 = T.Text, BackgroundTransparency = 0.3, BorderSizePixel = 0}, f)
 end
-
 local function Toggle(name, def, cb)
 	local f = Row(44)
 	Label(f, name, UDim2.new(1, -90, 1, 0), UDim2.new(0, 14, 0, 0))
@@ -153,7 +139,6 @@ local function Toggle(name, def, cb)
 		cb(st)
 	end)
 end
-
 local function Slider(name, min, max, def, cb, flt)
 	local f = Row(62)
 	local function fmt(v) return flt and string.format("%.2f", v) or tostring(v) end
@@ -202,7 +187,6 @@ local function Slider(name, min, max, def, cb, flt)
 	end)
 	f.Destroying:Connect(finish)
 end
-
 local function Btn(name, cb)
 	local b = New("TextButton", {Text = name, Size = UDim2.new(1, -6, 0, 38), BackgroundColor3 = T.Row, BackgroundTransparency = T.RowT,
 		TextColor3 = T.Text, TextSize = 13, Font = Enum.Font.GothamMedium, AutoButtonColor = false, BorderSizePixel = 0}, Content)
@@ -212,7 +196,6 @@ local function Btn(name, cb)
 	b.MouseButton1Click:Connect(cb)
 	return b
 end
-
 local function Choice(name, options, def, cb)
 	local f = Row(44)
 	Label(f, name, UDim2.new(1, -190, 1, 0), UDim2.new(0, 14, 0, 0))
@@ -237,7 +220,6 @@ local function Choice(name, options, def, cb)
 	prev.MouseButton1Click:Connect(function() step(-1) end)
 	nxt.MouseButton1Click:Connect(function() step(1) end)
 end
-
 local function ColorPicker(name, def, cb)
 	local f = Row(44)
 	Label(f, name, UDim2.new(0.55, 0, 1, 0), UDim2.new(0, 14, 0, 0))
@@ -307,7 +289,6 @@ local function ColorPicker(name, def, cb)
 		apply.MouseButton1Click:Connect(function() btn.BackgroundColor3 = current cb(current) P:Destroy() end)
 	end)
 end
-
 local function Box(text, placeholder)
 	local b = New("TextBox", {Text = text, PlaceholderText = placeholder, Size = UDim2.new(1, -6, 0, 40),
 		BackgroundColor3 = T.Row, BackgroundTransparency = T.RowT, TextColor3 = T.Text, PlaceholderColor3 = T.Sub,
@@ -315,13 +296,12 @@ local function Box(text, placeholder)
 	Corner(b)
 	return b
 end
-
 -- ========== ESP ==========
 local KEYWORDS = {
 	food = {"food", "meat", "berry", "berries", "carcass", "fruit", "prey", "fish", "egg", "carrion", "insect", "bug"},
 	water = {"water", "pond", "lake", "river", "puddle", "drink"},
+	gift = {"gift", "hadiah", "present", "reward", "claim", "daily", "collect", "ambil", "buka", "event gift", "xmas", "christmas"},
 }
-
 local function NameHas(name, list)
 	name = name:lower()
 	for _, w in ipairs(list) do
@@ -329,9 +309,7 @@ local function NameHas(name, list)
 	end
 	return false
 end
-
 local Marks = {player = {}, food = {}, water = {}}
-
 local function ClearMarks(kind)
 	for inst, m in pairs(Marks[kind]) do
 		if m.hl then m.hl:Destroy() end
@@ -339,7 +317,6 @@ local function ClearMarks(kind)
 	end
 	Marks[kind] = {}
 end
-
 local function MarkPlayer(char)
 	if Marks.player[char] then return end
 	local hl = New("Highlight", {FillColor = S.PlayerCol, OutlineColor = S.PlayerCol, FillTransparency = 0.6,
@@ -357,14 +334,12 @@ local function MarkPlayer(char)
 	end
 	Marks.player[char] = {hl = hl, bb = bb}
 end
-
 local function MarkResource(inst, kind, col)
 	if Marks[kind][inst] then return end
 	local hl = New("Highlight", {FillColor = col, OutlineColor = col, FillTransparency = 0.65,
 		OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Adornee = inst, Parent = inst})
 	Marks[kind][inst] = {hl = hl}
 end
-
 local function ScanPlayers()
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= LP and p.Character and not Marks.player[p.Character] then
@@ -372,7 +347,6 @@ local function ScanPlayers()
 		end
 	end
 end
-
 local resourceScanAt = 0
 local function ScanResources()
 	if os.clock() - resourceScanAt < 1 then return end
@@ -387,13 +361,11 @@ local function ScanResources()
 		end
 	end
 end
-
 RS.Heartbeat:Connect(function()
 	if S.PlayerESP then ScanPlayers() elseif next(Marks.player) then ClearMarks("player") end
 	if not S.FoodESP and next(Marks.food) then ClearMarks("food") end
 	if not S.WaterESP and next(Marks.water) then ClearMarks("water") end
 	if S.FoodESP or S.WaterESP then ScanResources() end
-
 	local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
 	for _, group in ipairs({{Marks.food, S.FoodCol}, {Marks.water, S.WaterCol}}) do
 		for inst, m in pairs(group[1]) do
@@ -421,11 +393,9 @@ RS.Heartbeat:Connect(function()
 		end
 	end
 end)
-
 -- ========== MOVEMENT ==========
 local flying, flyBV, flyBG, flyVel = false, nil, nil, Vector3.zero
 local noclipParts = {}
-
 local function StartFly()
 	local c = LP.Character
 	local hrp = c and c:FindFirstChild("HumanoidRootPart")
@@ -436,7 +406,6 @@ local function StartFly()
 	flyBV = New("BodyVelocity", {MaxForce = Vector3.new(9e9, 9e9, 9e9), Velocity = Vector3.zero}, hrp)
 	flyBG = New("BodyGyro", {MaxTorque = Vector3.new(9e9, 9e9, 9e9), P = 9e4}, hrp)
 end
-
 local function StopFly()
 	flying = false
 	if flyBV then flyBV:Destroy() flyBV = nil end
@@ -444,13 +413,11 @@ local function StopFly()
 	local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
 	if hum then hum.PlatformStand = false end
 end
-
 RS.Heartbeat:Connect(function(dt)
 	local char = LP.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if S.Speed and hum then hum.WalkSpeed = S.SpeedVal end
 	if S.Jump and hum then hum.JumpPower = S.JumpVal end
-
 	if S.Fly then
 		if not flying then StartFly() end
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -472,7 +439,6 @@ RS.Heartbeat:Connect(function(dt)
 	elseif flying then
 		StopFly()
 	end
-
 	if S.Noclip and char then
 		for _, p in ipairs(char:GetDescendants()) do
 			if p:IsA("BasePart") and p.CanCollide then
@@ -486,10 +452,8 @@ RS.Heartbeat:Connect(function(dt)
 		end
 		noclipParts = {}
 	end
-
 	Cam.FieldOfView = S.FOVOn and S.FOV or 70
 end)
-
 -- ========== AUTO INTERACT (ProximityPrompt) ==========
 local INTERACT_WORDS = {
 	{}, -- 1 Semua
@@ -497,7 +461,6 @@ local INTERACT_WORDS = {
 	{"drink", "minum"}, -- 3 Minum
 	{"hunt", "attack", "kill", "bunuh", "serang", "berburu"}, -- 4 Berburu
 }
-
 local function PromptMatch(prompt)
 	local words = INTERACT_WORDS[S.InteractMode]
 	if not words or #words == 0 then return true end
@@ -507,13 +470,11 @@ local function PromptMatch(prompt)
 	end
 	return false
 end
-
 local lastFire = {}
 RS.Heartbeat:Connect(function()
 	if not S.AutoInteract then return end
 	local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
 	if not root then return end
-	for _, prompt in ipairs(ProximityPromptService:GetPromptsWithTag("")) do end -- no-op, API differs per version
 	for _, o in ipairs(workspace:GetDescendants()) do
 		if o:IsA("ProximityPrompt") and o.Enabled then
 			local part = o.Parent
@@ -536,21 +497,68 @@ RS.Heartbeat:Connect(function()
 		end
 	end
 end)
-
+-- ========== AUTO COLLECT GIFT ==========
+local GIFT_WORDS = KEYWORDS.gift
+local lastGiftFire = {}
+local function GiftMatch(prompt)
+	local text = ((prompt.ActionText or "") .. " " .. (prompt.ObjectText or "") .. " " .. prompt.Name):lower()
+	for _, w in ipairs(GIFT_WORDS) do
+		if text:find(w, 1, true) then return true end
+	end
+	-- juga cek parent name
+	local p = prompt.Parent
+	if p and NameHas(p.Name, GIFT_WORDS) then return true end
+	return false
+end
+RS.Heartbeat:Connect(function()
+	if not S.AutoGift then return end
+	local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+	for _, o in ipairs(workspace:GetDescendants()) do
+		if o:IsA("ProximityPrompt") and o.Enabled then
+			local part = o.Parent
+			local pos = (part and part:IsA("BasePart")) and part.Position or (part and part:GetPivot().Position)
+			if pos then
+				local dist = (pos - root.Position).Magnitude
+				if dist <= S.GiftDist and GiftMatch(o) then
+					local now = os.clock()
+					if (now - (lastGiftFire[o] or 0)) >= math.max(o.Cooldown, 0.15) then
+						if dist > o.MaxActivationDistance and S.GiftWalk then
+							pcall(function()
+								root.CFrame = root.CFrame:Lerp(
+									CFrame.new(pos) + (root.Position - pos).Unit * (o.MaxActivationDistance * 0.55),
+									0.25
+								)
+							end)
+						end
+						local ok = pcall(function()
+							if fireproximityprompt then
+								fireproximityprompt(o)
+							else
+								o:InputHoldBegin()
+								task.wait(0.05)
+								o:InputHoldEnd()
+							end
+						end)
+						if ok then lastGiftFire[o] = now end
+					end
+				end
+			end
+		end
+	end
+end)
 -- ========== ANTI-AFK ==========
 LP.Idled:Connect(function()
 	if S.AntiAFK then
 		pcall(function() VirtualUser:CaptureController() VirtualUser:ClickButton2(Vector2.new()) end)
 	end
 end)
-
 -- ========== ANTI LAG (ringan, dicicil per frame) ==========
 local weak = {__mode = "k"}
 local FxSaved, LightSaved, Hidden = setmetatable({}, weak), {}, setmetatable({}, weak)
 local queue, head, count = {}, 1, 0
 local function Enqueue(o) count += 1 queue[count] = o end
 local function IsFx(o) return o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke") or o:IsA("Fire") or o:IsA("Sparkles") end
-
 local function ApplyLighting()
 	if LightSaved.shadows == nil then LightSaved.shadows = Lighting.GlobalShadows end
 	Lighting.GlobalShadows = S.NoShadows and false or LightSaved.shadows
@@ -560,13 +568,11 @@ local function ApplyLighting()
 		r.QualityLevel = S.LowQuality and Enum.QualityLevel.Level01 or LightSaved.quality
 	end)
 end
-
 local function ApplyFps()
 	pcall(function()
 		if S.FPSUnlock then setfpscap(S.FPSCap == 0 and 999 or S.FPSCap) else setfpscap(60) end
 	end)
 end
-
 local function ApplyHide()
 	if S.HideOthers then
 		for _, p in ipairs(Players:GetPlayers()) do
@@ -580,13 +586,11 @@ local function ApplyHide()
 		for d in pairs(Hidden) do pcall(function() d.LocalTransparencyModifier = 0 end) Hidden[d] = nil end
 	end
 end
-
 local function QueueAll()
 	queue, head, count = {}, 1, 0
 	for _, o in ipairs(Lighting:GetDescendants()) do Enqueue(o) end
 	for _, o in ipairs(workspace:GetDescendants()) do Enqueue(o) end
 end
-
 RS.Heartbeat:Connect(function()
 	if head > count then return end
 	local t0 = os.clock()
@@ -605,16 +609,13 @@ RS.Heartbeat:Connect(function()
 		end
 	end
 end)
-
 workspace.DescendantAdded:Connect(function(o) if S.NoPost or S.NoParticles then Enqueue(o) end end)
-
 -- ========== CONFIG ==========
 local function CfgPath(name)
 	name = (tostring(name or ""):gsub("[^%w_%- ]", ""))
 	if name == "" then name = "default" end
 	return ConfigFolder .. "/" .. name .. ".json", name
 end
-
 local function Save(name)
 	local path, clean = CfgPath(name)
 	local data = {}
@@ -629,7 +630,6 @@ local function Save(name)
 	end)
 	Notif(ok and ("Saved: " .. clean) or "Gagal save")
 end
-
 local function Load(name, rebuild)
 	local path, clean = CfgPath(name)
 	local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
@@ -644,7 +644,6 @@ local function Load(name, rebuild)
 	if rebuild then rebuild() end
 	Notif("Loaded: " .. clean)
 end
-
 -- ========== SCAN / EXPORT (buat bantu saya menyesuaikan lebih jauh) ==========
 local function Export()
 	local out = {}
@@ -676,15 +675,15 @@ local function Export()
 	for _, o in ipairs(RepS:GetDescendants()) do
 		if o:IsA("RemoteEvent") or o:IsA("RemoteFunction") then
 			local n = o.Name:lower()
-			for _, w in ipairs({"eat", "drink", "hunt", "attack", "bite", "grow", "feed", "amber", "spawn", "hatch"}) do
+			for _, w in ipairs({"eat", "drink", "hunt", "attack", "bite", "grow", "feed", "amber", "spawn", "hatch", "gift", "claim", "reward", "daily"}) do
 				if n:find(w, 1, true) then log(o.ClassName, o:GetFullName()) break end
 			end
 		end
 	end
-	log("\n== MODEL/PART DI SEKITAR DENGAN NAMA MIRIP FOOD/WATER ==")
+	log("\n== MODEL/PART DI SEKITAR DENGAN NAMA MIRIP FOOD/WATER/GIFT ==")
 	if root then
 		for _, o in ipairs(workspace:GetDescendants()) do
-			if (o:IsA("BasePart") or o:IsA("Model")) and (NameHas(o.Name, KEYWORDS.food) or NameHas(o.Name, KEYWORDS.water)) then
+			if (o:IsA("BasePart") or o:IsA("Model")) and (NameHas(o.Name, KEYWORDS.food) or NameHas(o.Name, KEYWORDS.water) or NameHas(o.Name, KEYWORDS.gift)) then
 				local pos = o:IsA("BasePart") and o.Position or o:GetPivot().Position
 				local d = (pos - root.Position).Magnitude
 				if d <= 60 then log(o.ClassName, o.Name, "dist", math.floor(d)) end
@@ -696,7 +695,6 @@ local function Export()
 	Notif(ok and "Tersimpan: workspace/BZX_feral_dump.txt" or "Gagal tulis, lihat console F9")
 	if not ok then print(text) end
 end
-
 -- ========== TABS ==========
 local CurrentBuild
 local function Clear()
@@ -704,7 +702,6 @@ local function Clear()
 		if not c:IsA("UIListLayout") then c:Destroy() end
 	end
 end
-
 local function BuildVisual()
 	Clear()
 	Section("ESP")
@@ -719,7 +716,6 @@ local function BuildVisual()
 	Toggle("Ubah FOV", S.FOVOn, function(v) S.FOVOn = v end)
 	Slider("FOV", 60, 120, S.FOV, function(v) S.FOV = v end)
 end
-
 local function BuildMovement()
 	Clear()
 	Section("GERAKAN")
@@ -734,7 +730,6 @@ local function BuildMovement()
 	Label(Row(50), "Fly/Noclip/Speed sebatas sisi klien - kalau map ini mengecek posisi/kecepatan di server, karakter bisa ketarik balik. ESP dan Auto Interact lebih aman dipakai terus-menerus.",
 		UDim2.new(1, -24, 1, 0), UDim2.new(0, 12, 0, 0), 12, T.Sub).TextWrapped = true
 end
-
 local function BuildAuto()
 	Clear()
 	Section("AUTO INTERACT (ProximityPrompt)")
@@ -742,10 +737,15 @@ local function BuildAuto()
 	Choice("Jenis", {"Semua", "Makan", "Minum", "Berburu"}, S.InteractMode, function(i) S.InteractMode = i end)
 	Slider("Jarak Jangkau (studs)", 6, 40, S.InteractDist, function(v) S.InteractDist = v end)
 	Toggle("Geser otomatis kalau sedikit di luar jangkauan", S.AutoWalk, function(v) S.AutoWalk = v end)
+	Section("AUTO COLLECT GIFT")
+	Toggle("Auto Collect Gift", S.AutoGift, function(v) S.AutoGift = v end)
+	Slider("Jarak Gift (studs)", 8, 60, S.GiftDist, function(v) S.GiftDist = v end)
+	Toggle("Geser otomatis ke gift", S.GiftWalk, function(v) S.GiftWalk = v end)
+	Label(Row(48), "Keyword: gift / hadiah / present / claim / reward / daily / event. Kalau prompt pakai nama lain, Scan + kirim dump.",
+		UDim2.new(1, -24, 1, 0), UDim2.new(0, 12, 0, 0), 12, T.Sub).TextWrapped = true
 	Section("LAINNYA")
 	Toggle("Anti-AFK", S.AntiAFK, function(v) S.AntiAFK = v end)
 end
-
 local function BuildAntiLag()
 	Clear()
 	Section("GRAFIK")
@@ -758,15 +758,13 @@ local function BuildAntiLag()
 	Toggle("FPS Unlocker", S.FPSUnlock, function(v) S.FPSUnlock = v ApplyFps() end)
 	Slider("FPS Cap (0=Unlim)", 0, 360, S.FPSCap, function(v) S.FPSCap = v ApplyFps() end)
 end
-
 local function BuildScan()
 	Clear()
 	Section("SCAN")
-	Label(Row(66), "Game ini saya kenali dari deskripsi publiknya, bukan dari video Anda. Kalau Auto Interact atau ESP meleset, tekan tombol di bawah lalu kirim file-nya ke saya.",
+	Label(Row(66), "Game ini saya kenali dari deskripsi publiknya, bukan dari video Anda. Kalau Auto Interact / Gift atau ESP meleset, tekan tombol di bawah lalu kirim file-nya ke saya.",
 		UDim2.new(1, -24, 1, 0), UDim2.new(0, 12, 0, 0), 12, T.Sub).TextWrapped = true
 	Btn("Export Info (leaderstats, prompt, remote)", function() task.spawn(Export) end)
 end
-
 local ConfigNameBox
 local function BuildConfig()
 	Clear()
@@ -788,7 +786,6 @@ local function BuildConfig()
 		end
 	end
 end
-
 local tabs = {}
 local function Tab(name, y, icon, build)
 	local b = New("TextButton", {Size = UDim2.new(1, 0, 0, 38), Position = UDim2.new(0, 0, 0, y),
@@ -811,7 +808,6 @@ local function Tab(name, y, icon, build)
 	b.MouseButton1Click:Connect(open)
 	return open
 end
-
 local openFirst = Tab("Visual", 46, "👁", BuildVisual)
 Tab("Movement", 90, "🏃", BuildMovement)
 Tab("Auto", 134, "🍖", BuildAuto)
@@ -819,7 +815,6 @@ Tab("Anti Lag", 178, "⚡", BuildAntiLag)
 Tab("Scan", 222, "🛠", BuildScan)
 Tab("Config", 266, "💾", BuildConfig)
 openFirst()
-
 UIS.InputBegan:Connect(function(i, typing)
 	if typing then return end
 	if i.KeyCode == Enum.KeyCode.RightControl then
@@ -827,5 +822,4 @@ UIS.InputBegan:Connect(function(i, typing)
 		Main.Visible = S.Panel
 	end
 end)
-
-Notif("BZX Feral siap")
+Notif("BZX Feral siap + Auto Gift")
