@@ -1,1411 +1,831 @@
-local httpService = game:GetService("HttpService")
-local playersService = game:GetService("Players")
-local userInputService = game:GetService("UserInputService")
-local tweenService = game:GetService("TweenService")
-local textService = game:GetService("TextService")
-local guiService = game:GetService("GuiService")
-local analyticsService = game:GetService("RbxAnalyticsService")
-local _, coreGui = pcall(function()
-	return game:GetService("CoreGui")
+--[[ BZX HUB - FERAL Animal Survival
+	RightControl = show/hide panel
+
+	Dibuat dari info publik game FERAL Animal Survival (wolf/deer, hunt, grow,
+	food/water, Amber), BUKAN dari menonton video Anda - saya tidak bisa
+	membuka YouTube. Fitur interaksi (makan/minum/berburu) memakai
+	ProximityPrompt generik lewat fireproximityprompt, karena itu cara umum
+	game seperti ini bekerja, tanpa menebak nama RemoteEvent.
+
+	Kalau ada yang tidak cocok dengan videonya, pakai tab Scan untuk
+	mengekspor data nyata dari game ini, lalu kirim ke saya untuk disesuaikan
+	- sama seperti proses yang kita pakai di script Rhythm kemarin.
+]]
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RS = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local CoreGui = game:GetService("CoreGui")
+local LP = Players.LocalPlayer
+local Cam = workspace.CurrentCamera
+
+pcall(function() CoreGui.BZX_Feral:Destroy() end)
+
+local S = {
+	-- ESP
+	PlayerESP = false, FoodESP = false, WaterESP = false,
+	ESPDist = 250,
+	PlayerCol = Color3.fromRGB(80, 170, 255),
+	FoodCol = Color3.fromRGB(90, 220, 110),
+	WaterCol = Color3.fromRGB(80, 200, 255),
+	-- movement
+	Speed = false, SpeedVal = 16,
+	Jump = false, JumpVal = 50,
+	Fly = false, FlySpeed = 50,
+	Noclip = false,
+	FOVOn = false, FOV = 90,
+	-- auto interact
+	AutoInteract = false, InteractMode = 1, -- 1 Semua, 2 Makan, 3 Minum, 4 Berburu
+	InteractDist = 14, AutoWalk = true,
+	AntiAFK = true,
+	-- anti lag
+	NoPost = false, NoShadows = false, LowQuality = false, NoParticles = false,
+	HideOthers = false, FPSUnlock = false, FPSCap = 0,
+	Panel = true,
+}
+
+local ConfigFolder = "BZX_Feral_Configs"
+
+-- ========== THEME / UI HELPERS (sama seperti hub lain) ==========
+local T = {
+	Panel = Color3.fromRGB(24, 24, 26), PanelT = 0.12,
+	Row = Color3.fromRGB(48, 48, 50), RowT = 0.35,
+	RowHover = Color3.fromRGB(62, 62, 66),
+	Text = Color3.fromRGB(255, 255, 255), Sub = Color3.fromRGB(150, 150, 156),
+	Off = Color3.fromRGB(36, 36, 40), On = Color3.fromRGB(92, 92, 98),
+	Knob = Color3.fromRGB(190, 190, 196), Accent = Color3.fromRGB(240, 240, 245),
+	Track = Color3.fromRGB(60, 60, 66),
+}
+local function Tw(o, t, p) TweenService:Create(o, TweenInfo.new(t, Enum.EasingStyle.Quad), p):Play() end
+local function New(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+local function Corner(o, r) New("UICorner", {CornerRadius = r or UDim.new(0, 8)}, o) end
+local function Label(parent, txt, size, pos, ts, color, font)
+	return New("TextLabel", {Text = txt, Size = size, Position = pos, TextSize = ts or 13,
+		TextColor3 = color or T.Text, Font = font or Enum.Font.GothamMedium,
+		BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left}, parent)
+end
+
+local SG = New("ScreenGui", {Name = "BZX_Feral", ResetOnSpawn = false, IgnoreGuiInset = true,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999999999}, CoreGui)
+
+local FULL = UDim2.new(0, 620, 0, 440)
+local Main = New("Frame", {Size = FULL, Position = UDim2.new(0.5, -310, 0.5, -220),
+	BackgroundColor3 = T.Panel, BackgroundTransparency = T.PanelT, BorderSizePixel = 0,
+	Active = true, Draggable = true, ClipsDescendants = true}, SG)
+Corner(Main, UDim.new(0, 14))
+New("UIStroke", {Color = T.Text, Transparency = 0.9}, Main)
+Label(Main, "BZX HUB", UDim2.new(1, -90, 0, 22), UDim2.new(0, 18, 0, 8), 15, T.Text, Enum.Font.GothamBold)
+Label(Main, "FERAL Animal Survival", UDim2.new(1, -90, 0, 16), UDim2.new(0, 18, 0, 29), 12, T.Sub)
+
+local function TitleBtn(txt, x)
+	local b = New("TextButton", {Text = txt, Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(1, x, 0, 12),
+		BackgroundTransparency = 1, TextColor3 = T.Sub, TextSize = 20, Font = Enum.Font.GothamBold}, Main)
+	b.MouseEnter:Connect(function() Tw(b, 0.12, {TextColor3 = T.Text}) end)
+	b.MouseLeave:Connect(function() Tw(b, 0.12, {TextColor3 = T.Sub}) end)
+	return b
+end
+local Close = TitleBtn("×", -40)
+local Minimize = TitleBtn("–", -72)
+
+local Side = New("Frame", {Size = UDim2.new(0, 156, 1, -70), Position = UDim2.new(0, 12, 0, 58), BackgroundTransparency = 1}, Main)
+local PageTitle = Label(Main, "Visual", UDim2.new(1, -196, 0, 34), UDim2.new(0, 182, 0, 54), 26, T.Text, Enum.Font.GothamBold)
+local Content = New("ScrollingFrame", {Size = UDim2.new(1, -194, 1, -104), Position = UDim2.new(0, 182, 0, 94),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.new()}, Main)
+local Layout = New("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6)}, Content)
+Layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
 end)
 
-local env = (getgenv and getgenv()) or _G
+local minimized = false
+Close.MouseButton1Click:Connect(function() Main.Visible = false S.Panel = false end)
+Minimize.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	Side.Visible, PageTitle.Visible, Content.Visible = not minimized, not minimized, not minimized
+	Tw(Main, 0.2, {Size = minimized and UDim2.new(0, 620, 0, 52) or FULL})
+end)
 
--- Cegah loader jalan dobel.
-if env.__DP_LOADER_BUSY then
-	return
-end
-env.__DP_LOADER_BUSY = true
-
-local httpRequest = request
-	or http_request
-	or (syn and syn.request)
-	or (http and http.request)
-	or (fluxus and fluxus.request)
-
-if not httpRequest then
-	env.__DP_LOADER_BUSY = nil
-	warn("[DP] Executor tidak mendukung http request")
-	return
+local function Notif(t)
+	local n = New("Frame", {Size = UDim2.new(0, 230, 0, 34), Position = UDim2.new(1, -245, 0, 48),
+		BackgroundColor3 = T.Panel, BackgroundTransparency = 0.1, BorderSizePixel = 0}, SG)
+	Corner(n)
+	Label(n, t, UDim2.new(1, -16, 1, 0), UDim2.new(0, 10, 0, 0), 12)
+	task.delay(1.8, function() n:Destroy() end)
 end
 
--- ============================ FILE & PERANGKAT ============================
-local canFile = (readfile and writefile and isfile) and true or false
+local function Row(h)
+	local f = New("Frame", {Size = UDim2.new(1, -6, 0, h), BackgroundColor3 = T.Row, BackgroundTransparency = T.RowT, BorderSizePixel = 0}, Content)
+	Corner(f)
+	return f
+end
 
-local function readSaved(name)
-	if canFile and isfile(name) then
-		local ok, value = pcall(readfile, name)
-		if ok and value then
-			return (value:gsub("%s+", ""))
+local function Section(txt)
+	local f = Row(38)
+	Label(f, txt, UDim2.new(1, -40, 1, -2), UDim2.new(0, 14, 0, 0), 14)
+	New("Frame", {Size = UDim2.new(1, -24, 0, 1), Position = UDim2.new(0, 12, 1, -2), BackgroundColor3 = T.Text, BackgroundTransparency = 0.3, BorderSizePixel = 0}, f)
+end
+
+local function Toggle(name, def, cb)
+	local f = Row(44)
+	Label(f, name, UDim2.new(1, -90, 1, 0), UDim2.new(0, 14, 0, 0))
+	local bg = New("TextButton", {Text = "", Size = UDim2.new(0, 46, 0, 24), Position = UDim2.new(1, -60, 0.5, -12), AutoButtonColor = false, BorderSizePixel = 0,
+		BackgroundColor3 = def and T.On or T.Off}, f)
+	Corner(bg, UDim.new(1, 0))
+	local stroke = New("UIStroke", {Color = T.Text, Thickness = 1.5, Transparency = def and 0.05 or 1}, bg)
+	local kn = New("Frame", {Size = UDim2.new(0, 16, 0, 16), BorderSizePixel = 0,
+		Position = def and UDim2.new(1, -21, 0.5, -8) or UDim2.new(0, 5, 0.5, -8),
+		BackgroundColor3 = def and T.Text or T.Knob}, bg)
+	Corner(kn, UDim.new(1, 0))
+	local st = def
+	bg.MouseButton1Click:Connect(function()
+		st = not st
+		Tw(bg, 0.15, {BackgroundColor3 = st and T.On or T.Off})
+		Tw(stroke, 0.15, {Transparency = st and 0.05 or 1})
+		Tw(kn, 0.15, {Position = st and UDim2.new(1, -21, 0.5, -8) or UDim2.new(0, 5, 0.5, -8), BackgroundColor3 = st and T.Text or T.Knob})
+		cb(st)
+	end)
+end
+
+local function Slider(name, min, max, def, cb, flt)
+	local f = Row(62)
+	local function fmt(v) return flt and string.format("%.2f", v) or tostring(v) end
+	Label(f, name, UDim2.new(0.6, 0, 0, 20), UDim2.new(0, 14, 0, 8))
+	local vl = Label(f, fmt(def), UDim2.new(0.35, 0, 0, 20), UDim2.new(0.65, -14, 0, 8), 12, T.Sub)
+	vl.TextXAlignment = Enum.TextXAlignment.Right
+	local bg = New("Frame", {Size = UDim2.new(1, -28, 0, 6), Position = UDim2.new(0, 14, 0, 42), BackgroundColor3 = T.Track, BorderSizePixel = 0}, f)
+	Corner(bg, UDim.new(1, 0))
+	local r = math.clamp((def - min) / (max - min), 0, 1)
+	local fill = New("Frame", {Size = UDim2.new(r, 0, 1, 0), BackgroundColor3 = T.Accent, BorderSizePixel = 0}, bg)
+	Corner(fill, UDim.new(1, 0))
+	local kn = New("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 14, 0, 14), BackgroundColor3 = T.Text,
+		BorderSizePixel = 0, Position = UDim2.new(r, 0, 0.5, 0), ZIndex = 3}, bg)
+	Corner(kn, UDim.new(1, 0))
+	local hit = New("TextButton", {Text = "", Size = UDim2.new(1, -16, 0, 30), Position = UDim2.new(0, 8, 0, 30), BackgroundTransparency = 1, ZIndex = 5}, f)
+	local dragging, move, ended = false, nil, nil
+	local function set(x)
+		local rr = math.clamp((x - bg.AbsolutePosition.X) / math.max(bg.AbsoluteSize.X, 1), 0, 1)
+		local v = min + rr * (max - min)
+		v = flt and (math.floor(v * 100 + 0.5) / 100) or math.floor(v + 0.5)
+		vl.Text = fmt(v)
+		fill.Size = UDim2.new(rr, 0, 1, 0)
+		kn.Position = UDim2.new(rr, 0, 0.5, 0)
+		cb(v)
+	end
+	local function finish()
+		if not dragging then return end
+		dragging = false
+		Main.Draggable = true
+		if move then move:Disconnect() end
+		if ended then ended:Disconnect() end
+		Tw(kn, 0.1, {Size = UDim2.new(0, 14, 0, 14)})
+	end
+	hit.InputBegan:Connect(function(i)
+		if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+		dragging = true
+		Main.Draggable = false
+		Tw(kn, 0.1, {Size = UDim2.new(0, 18, 0, 18)})
+		set(i.Position.X)
+		move = UIS.InputChanged:Connect(function(m)
+			if dragging and (m.UserInputType == Enum.UserInputType.MouseMovement or m.UserInputType == Enum.UserInputType.Touch) then set(m.Position.X) end
+		end)
+		ended = UIS.InputEnded:Connect(function(e)
+			if e.UserInputType == Enum.UserInputType.MouseButton1 or e.UserInputType == Enum.UserInputType.Touch then finish() end
+		end)
+	end)
+	f.Destroying:Connect(finish)
+end
+
+local function Btn(name, cb)
+	local b = New("TextButton", {Text = name, Size = UDim2.new(1, -6, 0, 38), BackgroundColor3 = T.Row, BackgroundTransparency = T.RowT,
+		TextColor3 = T.Text, TextSize = 13, Font = Enum.Font.GothamMedium, AutoButtonColor = false, BorderSizePixel = 0}, Content)
+	Corner(b)
+	b.MouseEnter:Connect(function() Tw(b, 0.12, {BackgroundColor3 = T.RowHover}) end)
+	b.MouseLeave:Connect(function() Tw(b, 0.12, {BackgroundColor3 = T.Row}) end)
+	b.MouseButton1Click:Connect(cb)
+	return b
+end
+
+local function Choice(name, options, def, cb)
+	local f = Row(44)
+	Label(f, name, UDim2.new(1, -190, 1, 0), UDim2.new(0, 14, 0, 0))
+	local idx = def
+	local function mk(txt, x)
+		local b = New("TextButton", {Text = txt, Size = UDim2.new(0, 26, 0, 26), Position = UDim2.new(1, x, 0.5, -13),
+			BackgroundColor3 = T.Off, TextColor3 = T.Text, TextSize = 16, Font = Enum.Font.GothamBold,
+			AutoButtonColor = false, BorderSizePixel = 0}, f)
+		Corner(b, UDim.new(0, 6))
+		b.MouseEnter:Connect(function() Tw(b, 0.12, {BackgroundColor3 = T.RowHover}) end)
+		b.MouseLeave:Connect(function() Tw(b, 0.12, {BackgroundColor3 = T.Off}) end)
+		return b
+	end
+	local prev, nxt = mk("‹", -156), mk("›", -40)
+	local val = Label(f, options[idx], UDim2.new(0, 110, 0, 26), UDim2.new(1, -150, 0.5, -13), 13, T.Text, Enum.Font.GothamBold)
+	val.TextXAlignment = Enum.TextXAlignment.Center
+	local function step(d)
+		idx = ((idx - 1 + d) % #options) + 1
+		val.Text = options[idx]
+		cb(idx)
+	end
+	prev.MouseButton1Click:Connect(function() step(-1) end)
+	nxt.MouseButton1Click:Connect(function() step(1) end)
+end
+
+local function ColorPicker(name, def, cb)
+	local f = Row(44)
+	Label(f, name, UDim2.new(0.55, 0, 1, 0), UDim2.new(0, 14, 0, 0))
+	local btn = New("TextButton", {Text = "", Size = UDim2.new(0, 56, 0, 22), Position = UDim2.new(1, -70, 0.5, -11),
+		BackgroundColor3 = def, BorderSizePixel = 0}, f)
+	Corner(btn, UDim.new(0, 6))
+	btn.MouseButton1Click:Connect(function()
+		if SG:FindFirstChild("CPF") then SG.CPF:Destroy() end
+		local P = New("Frame", {Name = "CPF", Size = UDim2.new(0, 220, 0, 240), Position = UDim2.new(0.5, -110, 0.5, -120),
+			BackgroundColor3 = T.Panel, BackgroundTransparency = 0.05, BorderSizePixel = 0, ZIndex = 100}, SG)
+		Corner(P, UDim.new(0, 12))
+		New("UIStroke", {Color = T.Text, Transparency = 0.88}, P)
+		Label(P, name, UDim2.new(1, -20, 0, 24), UDim2.new(0, 12, 0, 6), 14, T.Text, Enum.Font.GothamBold).ZIndex = 101
+		local SV = New("ImageButton", {Size = UDim2.new(0, 160, 0, 120), Position = UDim2.new(0, 12, 0, 36),
+			BackgroundColor3 = Color3.fromRGB(255, 0, 0), BorderSizePixel = 0, ZIndex = 101}, P)
+		Corner(SV, UDim.new(0, 6))
+		local white = New("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 102}, SV)
+		Corner(white, UDim.new(0, 6))
+		New("UIGradient", {Transparency = NumberSequence.new{NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1)}}, white)
+		local black = New("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, ZIndex = 103}, SV)
+		Corner(black, UDim.new(0, 6))
+		New("UIGradient", {Rotation = 90, Transparency = NumberSequence.new{NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0)}}, black)
+		local cursor = New("Frame", {Size = UDim2.new(0, 10, 0, 10), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 104}, SV)
+		Corner(cursor, UDim.new(1, 0))
+		New("UIStroke", {Color = Color3.new(0, 0, 0)}, cursor)
+		local hueBar = New("ImageButton", {Size = UDim2.new(0, 18, 0, 120), Position = UDim2.new(0, 182, 0, 36),
+			BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 101}, P)
+		Corner(hueBar, UDim.new(0, 5))
+		New("UIGradient", {Rotation = 90, Color = ColorSequence.new{
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 0)), ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 255, 0)),
+			ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0, 255, 0)), ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 255, 255)),
+			ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 0, 255)), ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255, 0, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 0, 0))}}, hueBar)
+		local hueCursor = New("Frame", {Size = UDim2.new(1, 4, 0, 6), Position = UDim2.new(0, -2, 0, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 102}, hueBar)
+		Corner(hueCursor, UDim.new(0, 2))
+		local preview = New("Frame", {Size = UDim2.new(0, 40, 0, 40), Position = UDim2.new(0, 12, 0, 168), BackgroundColor3 = def, BorderSizePixel = 0, ZIndex = 101}, P)
+		Corner(preview, UDim.new(0, 6))
+		local apply = New("TextButton", {Text = "Apply", Size = UDim2.new(0, 90, 0, 28), Position = UDim2.new(1, -102, 1, -36),
+			BackgroundColor3 = Color3.fromRGB(60, 150, 90), TextColor3 = Color3.new(1, 1, 1), TextSize = 12, Font = Enum.Font.GothamBold, BorderSizePixel = 0, ZIndex = 101}, P)
+		Corner(apply, UDim.new(0, 6))
+		local h, s, v = Color3.toHSV(def)
+		local current = def
+		local function update()
+			current = Color3.fromHSV(h, s, v)
+			preview.BackgroundColor3 = current
+			SV.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+			cursor.Position = UDim2.new(s, -5, 1 - v, -5)
+			hueCursor.Position = UDim2.new(0, -2, h, -3)
+		end
+		update()
+		local dragSV, dragHue = false, false
+		SV.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragSV = true end end)
+		hueBar.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragHue = true end end)
+		UIS.InputChanged:Connect(function(i)
+			if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+			if dragSV then
+				s = math.clamp((i.Position.X - SV.AbsolutePosition.X) / SV.AbsoluteSize.X, 0, 1)
+				v = 1 - math.clamp((i.Position.Y - SV.AbsolutePosition.Y) / SV.AbsoluteSize.Y, 0, 1)
+				update()
+			end
+			if dragHue then
+				h = math.clamp((i.Position.Y - hueBar.AbsolutePosition.Y) / hueBar.AbsoluteSize.Y, 0, 1)
+				update()
+			end
+		end)
+		UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragSV, dragHue = false, false end end)
+		apply.MouseButton1Click:Connect(function() btn.BackgroundColor3 = current cb(current) P:Destroy() end)
+	end)
+end
+
+local function Box(text, placeholder)
+	local b = New("TextBox", {Text = text, PlaceholderText = placeholder, Size = UDim2.new(1, -6, 0, 40),
+		BackgroundColor3 = T.Row, BackgroundTransparency = T.RowT, TextColor3 = T.Text, PlaceholderColor3 = T.Sub,
+		TextSize = 13, Font = Enum.Font.GothamMedium, ClearTextOnFocus = false, BorderSizePixel = 0}, Content)
+	Corner(b)
+	return b
+end
+
+-- ========== ESP ==========
+local KEYWORDS = {
+	food = {"food", "meat", "berry", "berries", "carcass", "fruit", "prey", "fish", "egg", "carrion", "insect", "bug"},
+	water = {"water", "pond", "lake", "river", "puddle", "drink"},
+}
+
+local function NameHas(name, list)
+	name = name:lower()
+	for _, w in ipairs(list) do
+		if name:find(w, 1, true) then return true end
+	end
+	return false
+end
+
+local Marks = {player = {}, food = {}, water = {}}
+
+local function ClearMarks(kind)
+	for inst, m in pairs(Marks[kind]) do
+		if m.hl then m.hl:Destroy() end
+		if m.bb then m.bb:Destroy() end
+	end
+	Marks[kind] = {}
+end
+
+local function MarkPlayer(char)
+	if Marks.player[char] then return end
+	local hl = New("Highlight", {FillColor = S.PlayerCol, OutlineColor = S.PlayerCol, FillTransparency = 0.6,
+		OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Adornee = char, Parent = char})
+	local head = char:FindFirstChild("Head") or char.PrimaryPart or char:FindFirstChildWhichIsA("BasePart")
+	local bb
+	if head then
+		bb = New("BillboardGui", {Adornee = head, Size = UDim2.new(0, 160, 0, 36), StudsOffset = Vector3.new(0, 1.6, 0),
+			AlwaysOnTop = true, Parent = head})
+		local lbl = Label(bb, "", UDim2.new(1, 0, 1, 0), UDim2.new(), 13, S.PlayerCol, Enum.Font.GothamBold)
+		lbl.TextXAlignment = Enum.TextXAlignment.Center
+		lbl.TextStrokeTransparency = 0.4
+		bb:SetAttribute("lbl", true)
+		bb.Name = "BZXLabel"
+	end
+	Marks.player[char] = {hl = hl, bb = bb}
+end
+
+local function MarkResource(inst, kind, col)
+	if Marks[kind][inst] then return end
+	local hl = New("Highlight", {FillColor = col, OutlineColor = col, FillTransparency = 0.65,
+		OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Adornee = inst, Parent = inst})
+	Marks[kind][inst] = {hl = hl}
+end
+
+local function ScanPlayers()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LP and p.Character and not Marks.player[p.Character] then
+			MarkPlayer(p.Character)
 		end
 	end
 end
 
-local function save(name, value)
-	if canFile then
-		pcall(writefile, name, value)
-	end
-end
-
-local function getHwid()
-	local ok, id = pcall(function()
-		return gethwid and gethwid()
-	end)
-	if ok and id and tostring(id) ~= "" then
-		return tostring(id)
-	end
-
-	ok, id = pcall(function()
-		return analyticsService:GetClientId()
-	end)
-	if ok and id and tostring(id) ~= "" then
-		return tostring(id)
-	end
-
-	local saved = readSaved(CONFIG.IDFILE)
-	if saved and #saved >= 8 then
-		return saved
-	end
-
-	local generated = httpService:GenerateGUID(false)
-	save(CONFIG.IDFILE, generated)
-	return generated
-end
-
-local HWID = getHwid()
-
--- Info pemain untuk panel owner (nama Roblox, executor, platform).
-local function getProfile()
-	local localPlayer = playersService.LocalPlayer
-	local executor
-
-	pcall(function()
-		local name, version = identifyexecutor()
-		executor = tostring(name) .. (version and (" " .. tostring(version)) or "")
-	end)
-
-	return {
-		name = localPlayer and localPlayer.Name or "",
-		display = localPlayer and localPlayer.DisplayName or "",
-		userId = localPlayer and localPlayer.UserId or 0,
-		exec = executor or "",
-		plat = (userInputService.TouchEnabled and not userInputService.KeyboardEnabled) and "Mobile" or "PC",
-		placeId = game.PlaceId,
-	}
-end
-
--- ============================ TEMA (SAMA DENGAN HUB) ============================
-local FD, FB, FS = Enum.Font.GothamBold, Enum.Font.GothamMedium, Enum.Font.Gotham
-
-local WHITE = Color3.new(1, 1, 1)
-local INK = Color3.fromRGB(18, 18, 20)
-local BONE = Color3.fromRGB(244, 244, 244)
-local MUTE = Color3.fromRGB(158, 158, 162)
-local SUBTLE = Color3.fromRGB(150, 150, 156)
-local ON = Color3.fromRGB(72, 214, 140)
-local AMBER = Color3.fromRGB(245, 197, 66)
-local ERR = Color3.fromRGB(255, 96, 96)
-local PILL_FILL = Color3.fromRGB(242, 242, 244)
-local DISCORD_COLOR = Color3.fromRGB(88, 101, 242)
-
-local GLASS_SEQ = ColorSequence.new(Color3.fromRGB(139, 139, 139), Color3.fromRGB(42, 42, 42))
-local PANEL_SEQ = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(26, 26, 26)),
-	ColorSequenceKeypoint.new(0.45, Color3.fromRGB(19, 19, 19)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 12, 12)),
-})
-
--- ============================ HELPER UI ============================
-local function new(class, props, parent)
-	local object = Instance.new(class)
-	for key, value in pairs(props or {}) do
-		object[key] = value
-	end
-	if parent then
-		object.Parent = parent
-	end
-	return object
-end
-
-local function corner(object, radius)
-	return new("UICorner", { CornerRadius = UDim.new(0, radius) }, object)
-end
-
-local function stroke(object, color, thickness, transparency)
-	return new("UIStroke", {
-		Color = color,
-		Thickness = thickness or 1,
-		Transparency = transparency or 0,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-	}, object)
-end
-
--- Garis tepi kaca: gradasi abu terang ke gelap.
-local function glassRim(object, transparency, thickness)
-	local rim = stroke(object, WHITE, thickness or 1, transparency or 0.36)
-	new("UIGradient", { Rotation = 90, Color = GLASS_SEQ }, rim)
-	return rim
-end
-
-local function shadow(object, blur, offset, transparency, color)
-	pcall(function()
-		new("UIShadow", {
-			Name = "Glow",
-			BlurRadius = UDim.new(0, blur),
-			Offset = UDim2.fromOffset(0, offset),
-			Color = color or Color3.new(0, 0, 0),
-			Transparency = transparency,
-			ZIndex = -1,
-		}, object)
-	end)
-end
-
-local function label(parent, text, size, color, font, props)
-	local data = {
-		Text = text,
-		TextSize = size,
-		TextColor3 = color,
-		Font = font or FB,
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		TextXAlignment = Enum.TextXAlignment.Left,
-	}
-	for key, value in pairs(props or {}) do
-		data[key] = value
-	end
-	return new("TextLabel", data, parent)
-end
-
-local function tween(object, duration, props, style)
-	tweenService
-		:Create(object, TweenInfo.new(duration, style or Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props)
-		:Play()
-end
-
--- Pasang ScreenGui ke gethui/CoreGui, cadangan ke PlayerGui.
-local function mount(gui)
-	local ok = pcall(function()
-		gui.Parent = (gethui and gethui()) or coreGui
-	end)
-	if not ok or not gui.Parent then
-		gui.Parent = playersService.LocalPlayer:WaitForChild("PlayerGui")
-	end
-end
-
-local function bindCleanup(gui, bag)
-	gui.Destroying:Connect(function()
-		for _, connection in ipairs(bag) do
-			pcall(function()
-				connection:Disconnect()
-			end)
+local resourceScanAt = 0
+local function ScanResources()
+	if os.clock() - resourceScanAt < 1 then return end
+	resourceScanAt = os.clock()
+	for _, o in ipairs(workspace:GetDescendants()) do
+		if o:IsA("BasePart") or o:IsA("Model") then
+			if S.FoodESP and not Marks.food[o] and NameHas(o.Name, KEYWORDS.food) and not o:FindFirstAncestorOfClass("Tool") then
+				MarkResource(o, "food", S.FoodCol)
+			elseif S.WaterESP and not Marks.water[o] and NameHas(o.Name, KEYWORDS.water) then
+				MarkResource(o, "water", S.WaterCol)
+			end
 		end
-	end)
+	end
 end
 
--- Bisa digeser (mouse/sentuh), memperhitungkan UIScale jendela.
-local function makeDraggable(handle, target, bag, scaleObject)
-	local dragging, startMouse, startPos, moved = false, nil, nil, false
+RS.Heartbeat:Connect(function()
+	if S.PlayerESP then ScanPlayers() elseif next(Marks.player) then ClearMarks("player") end
+	if not S.FoodESP and next(Marks.food) then ClearMarks("food") end
+	if not S.WaterESP and next(Marks.water) then ClearMarks("water") end
+	if S.FoodESP or S.WaterESP then ScanResources() end
 
-	table.insert(
-		bag,
-		handle.InputBegan:Connect(function(input)
-			if
-				input.UserInputType == Enum.UserInputType.MouseButton1
-				or input.UserInputType == Enum.UserInputType.Touch
-			then
-				dragging = true
-				moved = false
-				startMouse = input.Position
-				startPos = target.Position
+	local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	for _, group in ipairs({{Marks.food, S.FoodCol}, {Marks.water, S.WaterCol}}) do
+		for inst, m in pairs(group[1]) do
+			if not inst.Parent then group[1][inst] = nil if m.hl then m.hl:Destroy() end
+			elseif root then
+				local d = (inst:IsA("BasePart") and inst.Position or inst:GetPivot().Position) - root.Position
+				m.hl.Enabled = d.Magnitude <= S.ESPDist
 			end
-		end)
-	)
+		end
+	end
+	for char, m in pairs(Marks.player) do
+		if not char.Parent then Marks.player[char] = nil if m.hl then m.hl:Destroy() end if m.bb then m.bb:Destroy() end
+		elseif root and m.bb then
+			local hrp = char:FindFirstChild("HumanoidRootPart")
+			if hrp then
+				local d = (hrp.Position - root.Position).Magnitude
+				local on = d <= S.ESPDist
+				m.hl.Enabled = on
+				m.bb.Enabled = on
+				if on then
+					local lbl = m.bb:FindFirstChildWhichIsA("TextLabel")
+					if lbl then lbl.Text = char.Name .. " · " .. math.floor(d) .. "m" end
+				end
+			end
+		end
+	end
+end)
 
-	table.insert(
-		bag,
-		userInputService.InputChanged:Connect(function(input)
-			if not (dragging and startMouse) then
-				return
-			end
-			if
-				input.UserInputType ~= Enum.UserInputType.MouseMovement
-				and input.UserInputType ~= Enum.UserInputType.Touch
-			then
-				return
-			end
+-- ========== MOVEMENT ==========
+local flying, flyBV, flyBG, flyVel = false, nil, nil, Vector3.zero
+local noclipParts = {}
 
-			local delta = input.Position - startMouse
-			if math.abs(delta.X) + math.abs(delta.Y) > 8 then
-				moved = true
-			end
-			if not moved then
-				return
-			end
-
-			local factor = scaleObject and scaleObject.Scale or 1
-			target.Position = UDim2.new(
-				startPos.X.Scale,
-				startPos.X.Offset + delta.X / factor,
-				startPos.Y.Scale,
-				startPos.Y.Offset + delta.Y / factor
-			)
-		end)
-	)
-
-	table.insert(
-		bag,
-		userInputService.InputEnded:Connect(function(input)
-			if
-				input.UserInputType == Enum.UserInputType.MouseButton1
-				or input.UserInputType == Enum.UserInputType.Touch
-			then
-				dragging = false
-			end
-		end)
-	)
+local function StartFly()
+	local c = LP.Character
+	local hrp = c and c:FindFirstChild("HumanoidRootPart")
+	local hum = c and c:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum then return end
+	flying, flyVel = true, Vector3.zero
+	hum.PlatformStand = true
+	flyBV = New("BodyVelocity", {MaxForce = Vector3.new(9e9, 9e9, 9e9), Velocity = Vector3.zero}, hrp)
+	flyBG = New("BodyGyro", {MaxTorque = Vector3.new(9e9, 9e9, 9e9), P = 9e4}, hrp)
 end
 
--- Tombol gaya hub: "pri" = pil putih, selain itu pil kaca.
-local function makeButton(parent, text, style, position, height)
-	local primary = style == "pri"
-	local base = primary and 0 or 0.9
+local function StopFly()
+	flying = false
+	if flyBV then flyBV:Destroy() flyBV = nil end
+	if flyBG then flyBG:Destroy() flyBG = nil end
+	local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+	if hum then hum.PlatformStand = false end
+end
 
-	local button = new("TextButton", {
-		Position = position,
-		Size = UDim2.new(1, -36, 0, height or 40),
-		BackgroundColor3 = primary and PILL_FILL or WHITE,
-		BackgroundTransparency = base,
-		BorderSizePixel = 0,
-		AutoButtonColor = false,
-		Font = FD,
-		TextSize = 13,
-		TextColor3 = primary and INK or BONE,
-		Text = text,
-	}, parent)
-	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, button)
-	if not primary then
-		stroke(button, WHITE, 1, 0.9)
+RS.Heartbeat:Connect(function(dt)
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if S.Speed and hum then hum.WalkSpeed = S.SpeedVal end
+	if S.Jump and hum then hum.JumpPower = S.JumpVal end
+
+	if S.Fly then
+		if not flying then StartFly() end
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hrp and flyBV and flyBG then
+			local cf = Cam.CFrame
+			local m = Vector3.zero
+			if UIS:IsKeyDown(Enum.KeyCode.W) then m += cf.LookVector end
+			if UIS:IsKeyDown(Enum.KeyCode.S) then m -= cf.LookVector end
+			if UIS:IsKeyDown(Enum.KeyCode.A) then m -= cf.RightVector end
+			if UIS:IsKeyDown(Enum.KeyCode.D) then m += cf.RightVector end
+			if UIS:IsKeyDown(Enum.KeyCode.Space) then m += Vector3.new(0, 1, 0) end
+			if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then m -= Vector3.new(0, 1, 0) end
+			local target = m.Magnitude > 0 and m.Unit * S.FlySpeed or Vector3.zero
+			flyVel = flyVel:Lerp(target, math.clamp(dt * 10, 0, 1))
+			flyBV.Velocity = flyVel
+			local flat = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+			if flat.Magnitude > 0.01 then flyBG.CFrame = CFrame.lookAt(Vector3.zero, flat.Unit) end
+		end
+	elseif flying then
+		StopFly()
 	end
 
-	local scale = new("UIScale", { Scale = 1 }, button)
-	button.MouseEnter:Connect(function()
-		tween(button, 0.12, { BackgroundTransparency = math.max(0, base - 0.06) })
-	end)
-	button.MouseLeave:Connect(function()
-		tween(button, 0.16, { BackgroundTransparency = base })
-		tween(scale, 0.14, { Scale = 1 })
-	end)
-	button.MouseButton1Down:Connect(function()
-		tween(scale, 0.08, { Scale = 0.97 })
-	end)
-	button.MouseButton1Up:Connect(function()
-		tween(scale, 0.14, { Scale = 1 })
-	end)
-
-	return button
-end
-
--- Logo hub (file bersama hub: VD_logo_v1.png), gagal = teks "VD".
-local function logoImage()
-	if not (canFile and getcustomasset) then
-		return nil
+	if S.Noclip and char then
+		for _, p in ipairs(char:GetDescendants()) do
+			if p:IsA("BasePart") and p.CanCollide then
+				noclipParts[p] = true
+				p.CanCollide = false
+			end
+		end
+	elseif next(noclipParts) then
+		for p in pairs(noclipParts) do
+			if p.Parent then pcall(function() p.CanCollide = true end) end
+		end
+		noclipParts = {}
 	end
 
-	local ok, result = pcall(function()
-		local name = "VD_logo_v1.png"
-		if not isfile(name) then
-			local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-			local map = {}
-			for i = 1, 64 do
-				map[chars:byte(i)] = i - 1
-			end
+	Cam.FieldOfView = S.FOVOn and S.FOV or 70
+end)
 
-			local out, count, acc, bits = {}, 0, 0, 0
-			for i = 1, #LOGO_B64 do
-				local value = map[LOGO_B64:byte(i)]
-				if value then
-					acc = acc * 64 + value
-					bits = bits + 6
-					if bits >= 8 then
-						bits = bits - 8
-						local power = 2 ^ bits
-						local byte = math.floor(acc / power)
-						acc = acc - byte * power
-						count = count + 1
-						out[count] = string.char(byte)
+-- ========== AUTO INTERACT (ProximityPrompt) ==========
+local INTERACT_WORDS = {
+	{}, -- 1 Semua
+	{"eat", "makan", "consume", "bite", "feed"}, -- 2 Makan
+	{"drink", "minum"}, -- 3 Minum
+	{"hunt", "attack", "kill", "bunuh", "serang", "berburu"}, -- 4 Berburu
+}
+
+local function PromptMatch(prompt)
+	local words = INTERACT_WORDS[S.InteractMode]
+	if not words or #words == 0 then return true end
+	local text = ((prompt.ActionText or "") .. " " .. (prompt.ObjectText or "") .. " " .. prompt.Name):lower()
+	for _, w in ipairs(words) do
+		if text:find(w, 1, true) then return true end
+	end
+	return false
+end
+
+local lastFire = {}
+RS.Heartbeat:Connect(function()
+	if not S.AutoInteract then return end
+	local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+	for _, prompt in ipairs(ProximityPromptService:GetPromptsWithTag("")) do end -- no-op, API differs per version
+	for _, o in ipairs(workspace:GetDescendants()) do
+		if o:IsA("ProximityPrompt") and o.Enabled then
+			local part = o.Parent
+			local pos = (part and part:IsA("BasePart")) and part.Position or (part and part:GetPivot().Position)
+			if pos then
+				local dist = (pos - root.Position).Magnitude
+				if dist <= S.InteractDist and PromptMatch(o) then
+					local now = os.clock()
+					if (now - (lastFire[o] or 0)) >= math.max(o.Cooldown, 0.1) then
+						if dist > o.MaxActivationDistance and S.AutoWalk then
+							pcall(function() root.CFrame = root.CFrame:Lerp(CFrame.new(pos, root.Position) + (root.Position - pos).Unit * (o.MaxActivationDistance * 0.6), 0.2) end)
+						end
+						local ok = pcall(function()
+							if fireproximityprompt then fireproximityprompt(o) else o:InputHoldBegin() task.wait() o:InputHoldEnd() end
+						end)
+						if ok then lastFire[o] = now end
 					end
 				end
 			end
-			writefile(name, table.concat(out))
-		end
-		return getcustomasset(name)
-	end)
-
-	if ok and type(result) == "string" and result ~= "" then
-		return result
-	end
-	return nil
-end
-
--- ============================ TOAST (GAYA HUB) ============================
-local TOAST_TINT = {
-	ok = { Color3.fromRGB(14, 46, 40), Color3.fromRGB(56, 224, 186) },
-	warn = { Color3.fromRGB(56, 46, 12), Color3.fromRGB(245, 197, 66) },
-	err = { Color3.fromRGB(62, 20, 24), Color3.fromRGB(255, 96, 96) },
-	info = { Color3.fromRGB(44, 44, 48), Color3.fromRGB(235, 235, 238) },
-}
-
--- Ikon kecil di dalam bulatan toast.
-local function toastGlyph(parent, kind, color)
-	local glyph = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(18, 18),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ZIndex = 9,
-	}, parent)
-	new("UIScale", { Scale = 0.72 }, glyph)
-
-	local function bar(x, y, w, h, rotation)
-		local frame = new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(x, y),
-			Size = UDim2.fromOffset(w, h),
-			Rotation = rotation or 0,
-			BackgroundColor3 = color,
-			BorderSizePixel = 0,
-			ZIndex = 9,
-		}, glyph)
-		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, frame)
-	end
-
-	if kind == "ok" then
-		bar(5.8, 10.8, 2.4, 6, -45)
-		bar(11, 9, 2.4, 10.5, 45)
-	elseif kind == "err" then
-		bar(9, 9, 2.4, 12, 45)
-		bar(9, 9, 2.4, 12, -45)
-	elseif kind == "warn" then
-		bar(9, 6.5, 2.6, 8)
-		bar(9, 14, 2.6, 2.6)
-	else
-		bar(9, 4.5, 2.6, 2.6)
-		bar(9, 11, 2.6, 8)
-	end
-end
-
-local function textWidth(text, size, font)
-	if text == "" then
-		return 0
-	end
-	local ok, value = pcall(function()
-		return textService:GetTextSize(text, size, font, Vector2.new(4000, 400)).X
-	end)
-	return ok and value or #text * size * 0.55
-end
-
-local currentToast
-
-local function dismissToast(toastObject)
-	if not toastObject or toastObject.gone then
-		return
-	end
-	toastObject.gone = true
-	if currentToast == toastObject then
-		currentToast = nil
-	end
-	tween(toastObject.frame, 0.28, {
-		GroupTransparency = 1,
-		Position = UDim2.new(0.5, 0, 1, -50),
-	}, Enum.EasingStyle.Quad)
-	task.delay(0.35, function()
-		toastObject.gui:Destroy()
-	end)
-end
-
----@param title string
----@param text string
----@param kind string ok | warn | err | info
-local function toast(title, text, kind)
-	kind = TOAST_TINT[kind] and kind or "info"
-	text = tostring(text or "")
-	dismissToast(currentToast)
-
-	local tint = TOAST_TINT[kind]
-	local textX, padRight = 42, 14
-	local textW = math.clamp(math.ceil(math.max(textWidth(title, 12, FD), textWidth(text, 11, FB))) + 4, 128, 258)
-
-	local lineH, lines = 14, 0
-	if text ~= "" then
-		lines = 1
-		pcall(function()
-			lineH = math.max(textService:GetTextSize("Ag", 11, FB, Vector2.new(400, 200)).Y, 11)
-			local height = textService:GetTextSize(text, 11, FB, Vector2.new(textW, 4000)).Y
-			lines = math.clamp(math.floor(height / lineH + 0.5), 1, 2)
-		end)
-	end
-
-	local contentH = 14 + (lines > 0 and (2 + lines * lineH) or 0)
-	local W, H = textX + padRight + textW, math.max(42, contentH + 16)
-	local top = math.floor((H - contentH) / 2)
-
-	local gui = new("ScreenGui", {
-		Name = "DPToast",
-		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
-		DisplayOrder = 1200,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	})
-	mount(gui)
-
-	local frame = new("CanvasGroup", {
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -56),
-		Size = UDim2.fromOffset(W, H),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		GroupTransparency = 1,
-	}, gui)
-	corner(frame, 16)
-	glassRim(frame, 0.5)
-
-	local surface = new("Frame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = WHITE,
-		BackgroundTransparency = 0.04,
-		BorderSizePixel = 0,
-	}, frame)
-	new("UIGradient", { Rotation = 90, Color = PANEL_SEQ }, surface)
-
-	local tile = new("Frame", {
-		Position = UDim2.fromOffset(10, math.floor((H - 26) / 2)),
-		Size = UDim2.fromOffset(26, 26),
-		BackgroundColor3 = tint[1],
-		BorderSizePixel = 0,
-		ZIndex = 6,
-	}, frame)
-	corner(tile, 13)
-	stroke(tile, WHITE, 1, 0.9)
-	toastGlyph(tile, kind, tint[2])
-
-	label(frame, title, 12, BONE, FD, {
-		Position = UDim2.fromOffset(textX, top),
-		Size = UDim2.fromOffset(textW, 14),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		ZIndex = 8,
-	})
-	if lines > 0 then
-		label(frame, text, 11, SUBTLE, FB, {
-			Position = UDim2.fromOffset(textX, top + 16),
-			Size = UDim2.fromOffset(textW, lines * lineH + 2),
-			TextWrapped = true,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			TextYAlignment = Enum.TextYAlignment.Top,
-			ZIndex = 8,
-		})
-	end
-
-	local toastObject = { gui = gui, frame = frame, gone = false }
-	currentToast = toastObject
-
-	tween(frame, 0.4, { GroupTransparency = 0, Position = UDim2.new(0.5, 0, 1, -66) })
-	task.delay(math.clamp(#text * 0.04 + 1.6, 2, 3.4), function()
-		dismissToast(toastObject)
-	end)
-end
-
--- ============================ LINK DISCORD ============================
-local discordUrl = CONFIG.DISCORD or ""
-local trialUrl = CONFIG.TRIAL_LINK or ""
-
-local function openLink(url, title)
-	if not url or url == "" then
-		return
-	end
-
-	pcall(function()
-		if setclipboard then
-			setclipboard(url)
-		end
-	end)
-
-	task.spawn(function()
-		local opened = false
-		local isPC = userInputService.KeyboardEnabled and not userInputService.TouchEnabled
-		local code = url:match("discord%.gg/([%w%-_]+)") or url:match("discord%.com/invite/([%w%-_]+)")
-
-		-- PC: minta aplikasi Discord yang terpasang membuka undangan lewat RPC lokal.
-		if isPC and code then
-			for port = 6463, 6472 do
-				local ok, response = pcall(httpRequest, {
-					Url = "http://127.0.0.1:" .. port .. "/rpc?v=1",
-					Method = "POST",
-					Headers = { ["Content-Type"] = "application/json", ["Origin"] = "https://discord.com" },
-					Body = httpService:JSONEncode({
-						cmd = "INVITE_BROWSER",
-						args = { code = code },
-						nonce = httpService:GenerateGUID(false),
-					}),
-				})
-				if
-					ok
-					and type(response) == "table"
-					and response.StatusCode
-					and response.StatusCode >= 200
-					and response.StatusCode < 300
-				then
-					opened = true
-					break
-				end
-			end
-		end
-
-		if not opened then
-			pcall(function()
-				guiService:OpenBrowserWindow(url)
-			end)
-		end
-		toast(title or "Discord", "Link disalin. Kalau tidak terbuka sendiri, tempel di browser.", "info")
-	end)
-end
-
--- Gambar logo Discord opsional (butuh writefile + getcustomasset).
-local function loadDiscordIcon(imageLabel, fallbackDot)
-	if CONFIG.DISCORD_ICON == "" or not (writefile and getcustomasset) then
-		return
-	end
-
-	task.spawn(function()
-		pcall(function()
-			local response = httpRequest({ Url = CONFIG.DISCORD_ICON, Method = "GET" })
-			if response and response.Body and #response.Body > 100 then
-				writefile("dp_discord.png", response.Body)
-				imageLabel.Image = getcustomasset("dp_discord.png")
-				imageLabel.Visible = true
-				fallbackDot.Visible = false
-			end
-		end)
-	end)
-end
-
--- ============================ STATUS LISENSI ============================
-local TIER_TOTAL = { -- milidetik, untuk bar progres di hub
-	TRIAL = 15 * 3600 * 1000,
-	VIP = 3 * 86400 * 1000,
-	VVIP = 7 * 86400 * 1000,
-}
-
-local state = { label = nil, expiresAt = nil, offset = 0, key = nil }
-
-local function nowMs()
-	return DateTime.now().UnixTimestampMillis
-end
-
-local function applyState(data, key)
-	state.label = data.label
-	state.expiresAt = data.expiresAt
-	state.key = key
-	if type(data.now) == "number" then
-		state.offset = data.now - nowMs() -- selisih jam server vs jam perangkat
-	end
-end
-
-local function leftMs()
-	if state.expiresAt == nil then
-		return nil
-	end
-	return state.expiresAt - (nowMs() + state.offset)
-end
-
-local function fmtLeft(ms, full)
-	if ms == nil then
-		return "PERMANENT"
-	end
-	if ms <= 0 then
-		return "Habis"
-	end
-
-	local s = math.floor(ms / 1000)
-	local d, h = math.floor(s / 86400), math.floor(s % 86400 / 3600)
-	local m, sec = math.floor(s % 3600 / 60), s % 60
-
-	if d > 0 then
-		return full and string.format("%dh %dj %02dm", d, h, m) or string.format("%dh %dj", d, h)
-	elseif h > 0 then
-		return full and string.format("%dj %02dm %02dd", h, m, sec) or string.format("%dj %02dm", h, m)
-	end
-	return string.format("%02dm %02dd", m, sec)
-end
-
-local function maskKey(key)
-	if not key or key == "" then
-		return "Trial otomatis"
-	end
-	local prefix, block = key:match("^(DP%-%u+)%-(%w+)%-%w+")
-	if prefix then
-		return prefix .. "-" .. block .. "-••••-••••"
-	end
-	return key:sub(1, 6) .. "••••"
-end
-
--- Data lisensi untuk hub (dibaca tiap refresh, jadi selalu terbaru).
-local function licenseInfo()
-	if not state.label then
-		return nil
-	end
-
-	local left = leftMs()
-	local frac = 1
-	if left ~= nil then
-		local total = TIER_TOTAL[state.label] or (left > 0 and left or 1)
-		frac = math.clamp(left / total, 0, 1)
-	end
-
-	return {
-		label = state.label,
-		left = left,
-		frac = frac,
-		timeText = left == nil and "∞" or fmtLeft(left, false),
-		keyText = maskKey(state.key),
-		discord = discordUrl,
-	}
-end
-
--- ============================ KOMUNIKASI SERVER ============================
-local function call(key, mode, beat)
-	local payload = { key = key, hwid = HWID, mode = mode }
-	if mode == "load" then
-		payload.profile = getProfile()
-	end
-	if beat then
-		payload.beat = true
-	end
-
-	local ok, response = pcall(httpRequest, {
-		Url = CONFIG.API,
-		Method = "POST",
-		Headers = { ["Content-Type"] = "application/json" },
-		Body = httpService:JSONEncode(payload),
-	})
-	if not ok or type(response) ~= "table" or not response.Body then
-		return nil, "Gagal terhubung ke server"
-	end
-
-	local okJson, data = pcall(httpService.JSONDecode, httpService, response.Body)
-	if not okJson or type(data) ~= "table" then
-		return nil, "Respon server tidak valid (" .. tostring(response.StatusCode) .. ")"
-	end
-
-	if type(data.discord) == "string" and data.discord:match("^https://discord%.") then
-		discordUrl = data.discord
-	end
-	if type(data.trialLink) == "string" and data.trialLink:match("^https://") then
-		trialUrl = data.trialLink
-	end
-	return data
-end
-
-local function runScript(source)
-	local fn, err = loadstring(source)
-	if not fn then
-		warn("[DP] Gagal compile script: " .. tostring(err))
-		return false
-	end
-
-	task.spawn(function()
-		local ok, runtimeError = pcall(fn)
-		if not ok then
-			warn("[DP] Error saat jalan: " .. tostring(runtimeError))
-		end
-	end)
-	return true
-end
-
--- Matikan SEMUA bagian script (modul parry, anti-lag, lalu hub/UI-nya).
-local function hardStop()
-	pcall(function()
-		if env.__DPAPI and env.__DPAPI.Stop then
-			env.__DPAPI.Stop()
-		end
-	end)
-	pcall(function()
-		if type(env.NonoCleanup) == "function" then
-			env.NonoCleanup()
-		end
-	end)
-	pcall(function()
-		if env.__AP13HUB_STOP then
-			env.__AP13HUB_STOP()
-		end
-	end)
-	pcall(function()
-		if type(env.AutoRhythm) == "table" and type(env.AutoRhythm.Destroy) == "function" then
-			env.AutoRhythm.Destroy()
-		end
-	end)
-end
-
-local showGate
-
--- Akses dicabut/habis: matikan script, hapus key tersimpan, minta key baru.
-local function kill(message, clearKey)
-	env.__DP_WD_GEN = (env.__DP_WD_GEN or 0) + 1
-	hardStop()
-	state.label = nil
-	if clearKey then
-		save(CONFIG.KEYFILE, "")
-	end
-	toast(TITLE, message, "err")
-	showGate(message)
-end
-
-local function startWatchdog(key)
-	local generation = (env.__DP_WD_GEN or 0) + 1
-	env.__DP_WD_GEN = generation
-
-	task.spawn(function()
-		local fails, ticks = 0, 0
-		while env.__DP_WD_GEN == generation do
-			task.wait(CONFIG.RECHECK)
-			if env.__DP_WD_GEN ~= generation then
-				break
-			end
-
-			ticks = ticks + 1
-			local data = call(key, "check", ticks % CONFIG.BEAT_EVERY == 0)
-			if data and data.ok == true then
-				fails = 0
-				applyState(data, key)
-			elseif data and data.kick then
-				kill(data.error or "Akses berakhir", true)
-				break
-			else
-				fails = fails + 1
-				if fails >= CONFIG.MAX_FAIL then
-					kill("Tidak bisa memverifikasi lisensi (cek koneksi)", false)
-					break
-				end
-			end
-		end
-	end)
-end
-
-local function activate(data, key)
-	-- State harus siap SEBELUM hub jalan, supaya kartu lisensi langsung terisi.
-	applyState(data, key)
-	if not runScript(data.script) then
-		state.label = nil
-		return false
-	end
-
-	save(CONFIG.KEYFILE, key or "")
-	toast(TITLE, "Script dimuat", "ok")
-	startWatchdog(key)
-	return true
-end
-
--- ============================ UI INPUT KEY ============================
-local activeGate
-
-showGate = function(initialMessage, opts)
-	opts = opts or {}
-
-	if activeGate then
-		pcall(function()
-			activeGate:Destroy()
-		end)
-	end
-
-	local bag = {}
-	local gui = new("ScreenGui", {
-		Name = "DPKeyGate",
-		ResetOnSpawn = false,
-		DisplayOrder = 1100,
-		IgnoreGuiInset = true,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	})
-	mount(gui)
-	activeGate = gui
-	bindCleanup(gui, bag)
-
-	local hasDiscord = discordUrl ~= ""
-	local hasTrial = trialUrl ~= ""
-	-- Mode pilih paket: jendela lebar (landscape) dengan 4 kartu paket berdampingan.
-	local picker = opts.picker == true
-	local WIN_W = picker and 560 or 380
-	local MARGIN = 18
-	local statusY = 74
-	local inputY = statusY + 56
-	local buttonY = inputY + 54
-	local discordY = buttonY + 48
-	local trialBtnY = (hasDiscord and discordY or buttonY) + 48
-	local footerY = (hasTrial and trialBtnY or (hasDiscord and discordY or buttonY)) + 40 + 14
-	local cardsY = inputY
-	local cardH = 122
-	local haveKeyY = cardsY + cardH + 12
-	if picker then
-		footerY = haveKeyY + 40 + 12
-	end
-	local WIN_H = footerY + 14 + 16
-
-	-- Latar redup.
-	local dim = new("Frame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.new(0, 0, 0),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Active = true,
-	}, gui)
-	tween(dim, 0.3, { BackgroundTransparency = 0.55 })
-
-	-- Jendela kaca, sama dengan panel hub.
-	local win = new("CanvasGroup", {
-		Name = "Panel",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(WIN_W, WIN_H),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		GroupTransparency = 1,
-		Active = true,
-	}, gui)
-	corner(win, 26)
-	glassRim(win, 0.36)
-	shadow(win, 20, -8, 0.9, WHITE)
-
-	local surface = new("Frame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = WHITE,
-		BackgroundTransparency = 0.06,
-		BorderSizePixel = 0,
-	}, win)
-	new("UIGradient", { Rotation = 90, Color = PANEL_SEQ }, surface)
-
-	local function fitScale()
-		local camera = workspace.CurrentCamera
-		local viewport = camera and camera.ViewportSize or Vector2.new(1280, 720)
-		return math.clamp(math.min((viewport.X - 24) / WIN_W, (viewport.Y - 24) / WIN_H), 0.5, 1.15)
-	end
-
-	local scale = new("UIScale", { Scale = fitScale() * 0.92 }, win)
-	tween(scale, 0.35, { Scale = fitScale() }, Enum.EasingStyle.Back)
-	tween(win, 0.28, { GroupTransparency = 0 })
-
-	local camera = workspace.CurrentCamera
-	if camera then
-		table.insert(
-			bag,
-			camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-				scale.Scale = fitScale()
-			end)
-		)
-	end
-
-	-- Header: grip, logo, judul, tombol tutup (juga pegangan geser).
-	local header = new("Frame", {
-		Size = UDim2.new(1, 0, 0, 60),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Active = true,
-		ZIndex = 4,
-	}, win)
-
-	local grip = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 7),
-		Size = UDim2.fromOffset(34, 3),
-		BackgroundColor3 = Color3.fromRGB(165, 170, 181),
-		BackgroundTransparency = 0.58,
-		BorderSizePixel = 0,
-		ZIndex = 5,
-	}, header)
-	corner(grip, 2)
-
-	local tile = new("Frame", {
-		Position = UDim2.fromOffset(MARGIN, 17),
-		Size = UDim2.fromOffset(32, 32),
-		BackgroundColor3 = WHITE,
-		BackgroundTransparency = 0.9,
-		BorderSizePixel = 0,
-		ZIndex = 5,
-	}, header)
-	corner(tile, 16)
-
-	local headerLed = new("Frame", {
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, 1, 1, 1),
-		Size = UDim2.fromOffset(10, 10),
-		BackgroundColor3 = MUTE,
-		BorderSizePixel = 0,
-		ZIndex = 7,
-	}, tile)
-	corner(headerLed, 5)
-	stroke(headerLed, Color3.fromRGB(19, 19, 19), 2, 0)
-
-	local logo = logoImage()
-	if logo then
-		local image = new("ImageLabel", {
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
-			Image = logo,
-			ZIndex = 6,
-		}, tile)
-		corner(image, 16)
-	else
-		label(tile, "VD", 12, BONE, FD, {
-			Size = UDim2.fromScale(1, 1),
-			TextXAlignment = Enum.TextXAlignment.Center,
-			ZIndex = 6,
-		})
-	end
-
-	label(header, TITLE, 16, BONE, FD, {
-		Position = UDim2.fromOffset(60, 15),
-		Size = UDim2.new(1, -120, 0, 20),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		ZIndex = 5,
-	})
-	label(header, opts.keep and "Ganti paket lisensi" or "Aktivasi lisensi", 11.5, MUTE, FS, {
-		Position = UDim2.fromOffset(60, 34),
-		Size = UDim2.new(1, -120, 0, 14),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		ZIndex = 5,
-	})
-
-	local close = new("TextButton", {
-		Position = UDim2.new(1, -48, 0, 15),
-		Size = UDim2.fromOffset(30, 30),
-		BackgroundColor3 = WHITE,
-		BackgroundTransparency = 0.92,
-		Text = "",
-		AutoButtonColor = false,
-		BorderSizePixel = 0,
-		ZIndex = 6,
-	}, header)
-	corner(close, 15)
-	for _, rotation in ipairs({ 45, -45 }) do
-		local bar = new("Frame", {
-			Size = UDim2.fromOffset(12, 2),
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Rotation = rotation,
-			BackgroundColor3 = BONE,
-			BorderSizePixel = 0,
-			ZIndex = 7,
-		}, close)
-		corner(bar, 1)
-	end
-	local closeScale = new("UIScale", { Scale = 1 }, close)
-	close.MouseEnter:Connect(function()
-		tween(close, 0.12, { BackgroundTransparency = 0.84 })
-	end)
-	close.MouseLeave:Connect(function()
-		tween(close, 0.16, { BackgroundTransparency = 0.92 })
-		tween(closeScale, 0.1, { Scale = 1 })
-	end)
-	close.MouseButton1Down:Connect(function()
-		tween(closeScale, 0.08, { Scale = 0.9 })
-	end)
-	close.MouseButton1Up:Connect(function()
-		tween(closeScale, 0.12, { Scale = 1 })
-	end)
-
-	makeDraggable(header, win, bag, scale)
-
-	new("Frame", {
-		Position = UDim2.fromOffset(MARGIN, 59),
-		Size = UDim2.new(1, -MARGIN * 2, 0, 1),
-		BackgroundColor3 = WHITE,
-		BackgroundTransparency = 0.92,
-		BorderSizePixel = 0,
-		ZIndex = 4,
-	}, win)
-
-	-- Kartu status (LED + pesan).
-	local statusCard = new("Frame", {
-		Position = UDim2.fromOffset(MARGIN, statusY),
-		Size = UDim2.new(1, -MARGIN * 2, 0, 44),
-		BackgroundColor3 = WHITE,
-		BackgroundTransparency = 0.955,
-		BorderSizePixel = 0,
-	}, win)
-	corner(statusCard, 14)
-
-	local statusLed = new("Frame", {
-		Position = UDim2.fromOffset(14, 18),
-		Size = UDim2.fromOffset(8, 8),
-		BackgroundColor3 = MUTE,
-		BorderSizePixel = 0,
-	}, statusCard)
-	corner(statusLed, 4)
-
-	local statusText = label(statusCard, "", 12.5, MUTE, FB, {
-		Position = UDim2.fromOffset(32, 0),
-		Size = UDim2.new(1, -44, 1, 0),
-		TextWrapped = true,
-		TextYAlignment = Enum.TextYAlignment.Center,
-	})
-
-	local STATUS_LED = { idle = MUTE, busy = AMBER, ok = ON, err = ERR }
-	local STATUS_TEXT = { idle = MUTE, busy = BONE, ok = ON, err = ERR }
-
-	---@param kind string idle | busy | ok | err
-	---@param text string
-	local function setStatus(kind, text)
-		statusText.Text = text
-		statusText.TextColor3 = STATUS_TEXT[kind]
-		statusLed.BackgroundColor3 = STATUS_LED[kind]
-		headerLed.BackgroundColor3 = STATUS_LED[kind]
-	end
-	setStatus(initialMessage and "err" or "idle", initialMessage or "Masukkan key kamu untuk mulai")
-
-	-- ---------- Layar pilih paket (pertama kali / belum punya key) ----------
-	if picker then
-		setStatus(initialMessage and "err" or "idle", initialMessage or "Pilih paket untuk mulai")
-
-		local function closePicker(callback)
-			tween(win, 0.2, { GroupTransparency = 1 })
-			tween(scale, 0.2, { Scale = fitScale() * 0.94 })
-			tween(dim, 0.2, { BackgroundTransparency = 1 })
-			task.delay(0.24, function()
-				if gui.Parent then
-					gui:Destroy()
-				end
-				if activeGate == gui then
-					activeGate = nil
-				end
-				if callback then
-					callback()
-				end
-			end)
-		end
-
-		local pickerBusy = false
-
-		-- Trial hanya lewat key iklan Linkvertise (tidak ada trial otomatis).
-		local function chooseTrial()
-			if trialUrl == "" then
-				setStatus("err", "Link key trial belum diatur owner")
-				return
-			end
-			openLink(trialUrl, "Key trial")
-			setStatus("ok", "Link disalin. Selesaikan iklan, lalu pilih Masukkan key")
-		end
-
-		-- Paket berbayar: arahkan ke Discord owner.
-		local function chooseDiscord(name)
-			if discordUrl == "" then
-				setStatus("err", "Link Discord belum diatur owner")
-				return
-			end
-			pcall(function()
-				if setclipboard then
-					setclipboard(discordUrl)
-				end
-			end)
-			openLink(discordUrl)
-			setStatus("ok", "Paket " .. name .. ": hubungi owner di Discord (link disalin)")
-		end
-
-		-- Kartu paket: nama, durasi, keterangan. Trial = tombol utama (putih).
-		local packages = {
-			{ "TRIAL", "15 jam", "Key via iklan Linkvertise", "Ambil key", true, chooseTrial },
-			{ "VIP", "3 hari", "Via Discord", "Beli", false, function() chooseDiscord("VIP") end },
-			{ "VVIP", "7 hari", "Via Discord", "Beli", false, function() chooseDiscord("VVIP") end },
-			{ "PERMANENT", "Selamanya", "Via Discord", "Beli", false, function() chooseDiscord("Permanent") end },
-		}
-		local gap = 10
-		local cardW = math.floor((WIN_W - MARGIN * 2 - gap * 3) / 4)
-		for index, package in ipairs(packages) do
-			local primary = package[5]
-			local card = new("TextButton", {
-				Position = UDim2.fromOffset(MARGIN + (index - 1) * (cardW + gap), cardsY),
-				Size = UDim2.fromOffset(cardW, cardH),
-				BackgroundColor3 = primary and PILL_FILL or WHITE,
-				BackgroundTransparency = primary and 0 or 0.93,
-				BorderSizePixel = 0,
-				AutoButtonColor = false,
-				Text = "",
-			}, win)
-			corner(card, 18)
-			if not primary then
-				stroke(card, WHITE, 1, 0.9)
-			end
-
-			local mainColor = primary and INK or BONE
-			local subColor = primary and Color3.fromRGB(92, 92, 98) or MUTE
-			label(card, package[1], 11, subColor, FD, {
-				Position = UDim2.fromOffset(14, 14),
-				Size = UDim2.new(1, -28, 0, 14),
-			})
-			label(card, package[2], 17, mainColor, FD, {
-				Position = UDim2.fromOffset(14, 36),
-				Size = UDim2.new(1, -28, 0, 26),
-				TextTruncate = Enum.TextTruncate.AtEnd,
-			})
-			label(card, package[3], 10.5, subColor, FS, {
-				Position = UDim2.fromOffset(14, 66),
-				Size = UDim2.new(1, -28, 0, 28),
-				TextWrapped = true,
-				TextYAlignment = Enum.TextYAlignment.Top,
-			})
-			label(card, package[4] .. "  ›", 12, mainColor, FD, {
-				Position = UDim2.fromOffset(14, cardH - 26),
-				Size = UDim2.new(1, -28, 0, 14),
-			})
-
-			local baseTransparency = primary and 0 or 0.93
-			local cardScale = new("UIScale", { Scale = 1 }, card)
-			card.MouseEnter:Connect(function()
-				tween(card, 0.12, { BackgroundTransparency = math.max(0, baseTransparency - 0.06) })
-			end)
-			card.MouseLeave:Connect(function()
-				tween(card, 0.16, { BackgroundTransparency = baseTransparency })
-				tween(cardScale, 0.14, { Scale = 1 })
-			end)
-			card.MouseButton1Down:Connect(function()
-				tween(cardScale, 0.08, { Scale = 0.97 })
-			end)
-			card.MouseButton1Up:Connect(function()
-				tween(cardScale, 0.14, { Scale = 1 })
-			end)
-			card.Activated:Connect(package[6])
-		end
-
-		-- Baris bawah: masukkan key (kiri) dan Discord (kanan).
-		local rowW = WIN_W - MARGIN * 2
-		local keyW = math.floor(rowW * 0.6)
-		local haveKey = makeButton(win, "Sudah punya key? Masukkan key", "norm", UDim2.fromOffset(MARGIN, haveKeyY), 40)
-		haveKey.Size = UDim2.fromOffset(keyW, 40)
-		haveKey.TextSize = 12.5
-		haveKey.Activated:Connect(function()
-			closePicker(function()
-				showGate(nil)
-			end)
-		end)
-
-		local joinDiscord = makeButton(win, "Join Discord", "norm", UDim2.fromOffset(MARGIN + keyW + gap, haveKeyY), 40)
-		joinDiscord.Size = UDim2.fromOffset(rowW - keyW - gap, 40)
-		joinDiscord.TextSize = 12.5
-		joinDiscord.Activated:Connect(function()
-			if discordUrl == "" then
-				setStatus("err", "Link Discord belum diatur owner")
-				return
-			end
-			openLink(discordUrl)
-		end)
-
-		label(win, "ID perangkat: " .. HWID:sub(1, 12), 10, Color3.fromRGB(105, 105, 110), Enum.Font.Code, {
-			Position = UDim2.fromOffset(MARGIN, footerY),
-			Size = UDim2.new(1, -MARGIN * 2, 0, 14),
-		})
-
-		close.Activated:Connect(function()
-			closePicker(function()
-				env.__DP_LOADER_BUSY = nil
-			end)
-		end)
-		return
-	end
-
-	-- Input key.
-	local box = new("TextBox", {
-		Position = UDim2.fromOffset(MARGIN, inputY),
-		Size = UDim2.new(1, -MARGIN * 2, 0, 44),
-		BackgroundColor3 = WHITE,
-		BackgroundTransparency = 0.92,
-		BorderSizePixel = 0,
-		ClearTextOnFocus = false,
-		Font = Enum.Font.Code,
-		TextSize = 14,
-		TextColor3 = BONE,
-		PlaceholderText = "DP-XXX-XXXX-XXXX-XXXX",
-		PlaceholderColor3 = Color3.fromRGB(110, 110, 116),
-		Text = "",
-	}, win)
-	corner(box, 14)
-	local boxStroke = stroke(box, WHITE, 1, 0.9)
-
-	table.insert(
-		bag,
-		box.Focused:Connect(function()
-			tween(boxStroke, 0.15, { Transparency = 0.55 })
-		end)
-	)
-	table.insert(
-		bag,
-		box:GetPropertyChangedSignal("Text"):Connect(function()
-			local upper = box.Text:upper()
-			if upper ~= box.Text then
-				box.Text = upper
-			end
-		end)
-	)
-
-	local submitText = opts.keep and "Ganti paket" or "Aktifkan"
-	local submitButton = makeButton(win, submitText, "pri", UDim2.fromOffset(MARGIN, buttonY), 40)
-
-	if hasDiscord then
-		local discordButton =
-			makeButton(win, "Join Discord  ·  beli key & bantuan", "norm", UDim2.fromOffset(MARGIN, discordY), 40)
-		discordButton.TextSize = 12.5
-
-		local dot = new("Frame", {
-			Position = UDim2.fromOffset(20, 16),
-			Size = UDim2.fromOffset(8, 8),
-			BackgroundColor3 = DISCORD_COLOR,
-			BorderSizePixel = 0,
-		}, discordButton)
-		corner(dot, 4)
-
-		local icon = new("ImageLabel", {
-			Position = UDim2.fromOffset(14, 8),
-			Size = UDim2.fromOffset(24, 24),
-			BackgroundTransparency = 1,
-			Visible = false,
-		}, discordButton)
-		loadDiscordIcon(icon, dot)
-
-		discordButton.Activated:Connect(function()
-			openLink(discordUrl)
-		end)
-	end
-
-	if hasTrial then
-		local trialButton =
-			makeButton(win, "Ambil key trial gratis  ·  via Linkvertise", "norm", UDim2.fromOffset(MARGIN, trialBtnY), 40)
-		trialButton.TextSize = 12.5
-		trialButton.Activated:Connect(function()
-			openLink(trialUrl, "Key trial")
-			setStatus("ok", "Link disalin. Selesaikan iklan, lalu tempel key di sini")
-		end)
-	end
-
-	label(win, "ID perangkat: " .. HWID:sub(1, 12), 10, Color3.fromRGB(105, 105, 110), Enum.Font.Code, {
-		Position = UDim2.fromOffset(MARGIN, footerY),
-		Size = UDim2.new(1, -MARGIN * 2, 0, 14),
-	})
-
-	local function closeGate(callback)
-		tween(win, 0.2, { GroupTransparency = 1 })
-		tween(scale, 0.2, { Scale = fitScale() * 0.94 })
-		tween(dim, 0.2, { BackgroundTransparency = 1 })
-		task.delay(0.24, function()
-			if gui.Parent then
-				gui:Destroy()
-			end
-			if activeGate == gui then
-				activeGate = nil
-			end
-			if callback then
-				callback()
-			end
-		end)
-	end
-
-	local busy = false
-
-	local function submit()
-		if busy then
-			return
-		end
-
-		local key = (box.Text:gsub("%s+", "")):upper()
-		if key == "" then
-			setStatus("err", "Key belum diisi")
-			return
-		end
-
-		busy = true
-		submitButton.Text = "Memeriksa…"
-		setStatus("busy", "Menghubungi server…")
-
-		local data, err = call(key, "load")
-		if data and data.ok then
-			setStatus("ok", "Berhasil! Memuat script…")
-			if opts.keep then
-				hardStop()
-				env.__DP_WD_GEN = (env.__DP_WD_GEN or 0) + 1
-			end
-
-			closeGate(function()
-				if not activate(data, key) then
-					env.__DP_LOADER_BUSY = nil
-				end
-			end)
-			return
-		end
-
-		setStatus("err", (data and data.error) or err or "Gagal")
-		submitButton.Text = submitText
-		busy = false
-	end
-
-	submitButton.Activated:Connect(submit)
-	table.insert(
-		bag,
-		box.FocusLost:Connect(function(enterPressed)
-			tween(boxStroke, 0.15, { Transparency = 0.9 })
-			if enterPressed then
-				submit()
-			end
-		end)
-	)
-	close.Activated:Connect(function()
-		closeGate(function()
-			if not opts.keep then
-				env.__DP_LOADER_BUSY = nil
-			end
-		end)
-	end)
-end
-
--- Dibaca hub untuk kartu lisensi di tab Beranda.
-env.__DP_LIC = {
-	get = licenseInfo,
-	swap = function()
-		showGate("Masukkan key baru untuk mengganti paket", { keep = true })
-	end,
-	discord = function()
-		openLink(discordUrl)
-	end,
-}
-
--- ============================ ALUR UTAMA ============================
-task.spawn(function()
-	local saved = readSaved(CONFIG.KEYFILE)
-	if saved == "" then
-		saved = nil
-	end
-
-	-- Tanpa key tersimpan: trial yang masih berjalan lanjut otomatis, selain itu pilih paket dulu.
-	if not saved then
-		local probe, probeErr = call(nil, "check")
-		if not (probe and probe.ok) then
-			local message = probe and probe.error or probeErr
-			if message == "Trial tidak ditemukan" then
-				message = nil
-			end
-			showGate(message, { picker = true })
-			return
 		end
 	end
-
-	-- Key tersimpan atau trial yang masih berjalan -> coba pakai.
-	local data, err = call(saved, "load")
-	if data and data.ok then
-		if not activate(data, saved) then
-			env.__DP_LOADER_BUSY = nil
-		end
-		return
-	end
-
-	-- Key sudah dihapus/dicabut/habis -> buang key lama, minta key baru.
-	if data and data.kick and saved then
-		save(CONFIG.KEYFILE, "")
-	end
-	showGate((data and data.error) or err or "Masukkan key kamu", not saved and { picker = true } or nil)
 end)
+
+-- ========== ANTI-AFK ==========
+LP.Idled:Connect(function()
+	if S.AntiAFK then
+		pcall(function() VirtualUser:CaptureController() VirtualUser:ClickButton2(Vector2.new()) end)
+	end
+end)
+
+-- ========== ANTI LAG (ringan, dicicil per frame) ==========
+local weak = {__mode = "k"}
+local FxSaved, LightSaved, Hidden = setmetatable({}, weak), {}, setmetatable({}, weak)
+local queue, head, count = {}, 1, 0
+local function Enqueue(o) count += 1 queue[count] = o end
+local function IsFx(o) return o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke") or o:IsA("Fire") or o:IsA("Sparkles") end
+
+local function ApplyLighting()
+	if LightSaved.shadows == nil then LightSaved.shadows = Lighting.GlobalShadows end
+	Lighting.GlobalShadows = S.NoShadows and false or LightSaved.shadows
+	pcall(function()
+		local r = settings().Rendering
+		if LightSaved.quality == nil then LightSaved.quality = r.QualityLevel end
+		r.QualityLevel = S.LowQuality and Enum.QualityLevel.Level01 or LightSaved.quality
+	end)
+end
+
+local function ApplyFps()
+	pcall(function()
+		if S.FPSUnlock then setfpscap(S.FPSCap == 0 and 999 or S.FPSCap) else setfpscap(60) end
+	end)
+end
+
+local function ApplyHide()
+	if S.HideOthers then
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= LP and p.Character then
+				for _, d in ipairs(p.Character:GetDescendants()) do
+					if d:IsA("BasePart") then Hidden[d] = true d.LocalTransparencyModifier = 1 end
+				end
+			end
+		end
+	else
+		for d in pairs(Hidden) do pcall(function() d.LocalTransparencyModifier = 0 end) Hidden[d] = nil end
+	end
+end
+
+local function QueueAll()
+	queue, head, count = {}, 1, 0
+	for _, o in ipairs(Lighting:GetDescendants()) do Enqueue(o) end
+	for _, o in ipairs(workspace:GetDescendants()) do Enqueue(o) end
+end
+
+RS.Heartbeat:Connect(function()
+	if head > count then return end
+	local t0 = os.clock()
+	while head <= count and os.clock() - t0 < 0.003 do
+		local o = queue[head]
+		queue[head] = nil
+		head += 1
+		if o and o.Parent then
+			pcall(function()
+				if o:IsA("PostEffect") then o.Enabled = not S.NoPost
+				elseif IsFx(o) then
+					if FxSaved[o] == nil then FxSaved[o] = o.Enabled end
+					o.Enabled = S.NoParticles and false or FxSaved[o]
+				end
+			end)
+		end
+	end
+end)
+
+workspace.DescendantAdded:Connect(function(o) if S.NoPost or S.NoParticles then Enqueue(o) end end)
+
+-- ========== CONFIG ==========
+local function CfgPath(name)
+	name = (tostring(name or ""):gsub("[^%w_%- ]", ""))
+	if name == "" then name = "default" end
+	return ConfigFolder .. "/" .. name .. ".json", name
+end
+
+local function Save(name)
+	local path, clean = CfgPath(name)
+	local data = {}
+	for k, v in pairs(S) do
+		local tv = typeof(v)
+		if tv == "boolean" or tv == "number" or tv == "string" then data[k] = v
+		elseif tv == "Color3" then data[k] = {r = v.R, g = v.G, b = v.B, __c3 = true} end
+	end
+	local ok = pcall(function()
+		if not isfolder(ConfigFolder) then makefolder(ConfigFolder) end
+		writefile(path, HttpService:JSONEncode(data))
+	end)
+	Notif(ok and ("Saved: " .. clean) or "Gagal save")
+end
+
+local function Load(name, rebuild)
+	local path, clean = CfgPath(name)
+	local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+	if not ok or type(data) ~= "table" then Notif("Config tidak ada") return end
+	for k, v in pairs(data) do
+		if S[k] ~= nil then
+			if type(v) == "table" and v.__c3 and typeof(S[k]) == "Color3" then S[k] = Color3.new(v.r, v.g, v.b)
+			elseif type(v) == typeof(S[k]) then S[k] = v end
+		end
+	end
+	ApplyLighting() ApplyFps() ApplyHide() QueueAll()
+	if rebuild then rebuild() end
+	Notif("Loaded: " .. clean)
+end
+
+-- ========== SCAN / EXPORT (buat bantu saya menyesuaikan lebih jauh) ==========
+local function Export()
+	local out = {}
+	local function log(...)
+		local p = {}
+		for i = 1, select("#", ...) do p[i] = tostring((select(i, ...))) end
+		out[#out + 1] = table.concat(p, " ")
+	end
+	log("== LEADERSTATS ==")
+	local ls = LP:FindFirstChild("leaderstats")
+	if ls then
+		for _, v in ipairs(ls:GetChildren()) do log(v.ClassName, v.Name, "=", tostring(v.Value)) end
+	else
+		log("tidak ada leaderstats")
+	end
+	log("\n== PROXIMITY PROMPTS DI SEKITAR (<=40 studs) ==")
+	local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	for _, o in ipairs(workspace:GetDescendants()) do
+		if o:IsA("ProximityPrompt") and root then
+			local part = o.Parent
+			local pos = (part and part:IsA("BasePart")) and part.Position or (part and part:GetPivot().Position)
+			if pos and (pos - root.Position).Magnitude <= 40 then
+				log("Prompt:", o.ActionText, "|", o.ObjectText, "| parent:", part and part:GetFullName() or "?", "| dist:", math.floor((pos - root.Position).Magnitude))
+			end
+		end
+	end
+	log("\n== REMOTE DI ReplicatedStorage (nama mengandung kata kunci) ==")
+	local RepS = game:GetService("ReplicatedStorage")
+	for _, o in ipairs(RepS:GetDescendants()) do
+		if o:IsA("RemoteEvent") or o:IsA("RemoteFunction") then
+			local n = o.Name:lower()
+			for _, w in ipairs({"eat", "drink", "hunt", "attack", "bite", "grow", "feed", "amber", "spawn", "hatch"}) do
+				if n:find(w, 1, true) then log(o.ClassName, o:GetFullName()) break end
+			end
+		end
+	end
+	log("\n== MODEL/PART DI SEKITAR DENGAN NAMA MIRIP FOOD/WATER ==")
+	if root then
+		for _, o in ipairs(workspace:GetDescendants()) do
+			if (o:IsA("BasePart") or o:IsA("Model")) and (NameHas(o.Name, KEYWORDS.food) or NameHas(o.Name, KEYWORDS.water)) then
+				local pos = o:IsA("BasePart") and o.Position or o:GetPivot().Position
+				local d = (pos - root.Position).Magnitude
+				if d <= 60 then log(o.ClassName, o.Name, "dist", math.floor(d)) end
+			end
+		end
+	end
+	local text = table.concat(out, "\n")
+	local ok = pcall(function() writefile("BZX_feral_dump.txt", text) end)
+	Notif(ok and "Tersimpan: workspace/BZX_feral_dump.txt" or "Gagal tulis, lihat console F9")
+	if not ok then print(text) end
+end
+
+-- ========== TABS ==========
+local CurrentBuild
+local function Clear()
+	for _, c in ipairs(Content:GetChildren()) do
+		if not c:IsA("UIListLayout") then c:Destroy() end
+	end
+end
+
+local function BuildVisual()
+	Clear()
+	Section("ESP")
+	Toggle("Player / Animal ESP", S.PlayerESP, function(v) S.PlayerESP = v end)
+	ColorPicker("Warna Player ESP", S.PlayerCol, function(c) S.PlayerCol = c end)
+	Toggle("Food ESP", S.FoodESP, function(v) S.FoodESP = v end)
+	ColorPicker("Warna Food ESP", S.FoodCol, function(c) S.FoodCol = c end)
+	Toggle("Water ESP", S.WaterESP, function(v) S.WaterESP = v end)
+	ColorPicker("Warna Water ESP", S.WaterCol, function(c) S.WaterCol = c end)
+	Slider("Jarak Maks ESP (studs)", 50, 1000, S.ESPDist, function(v) S.ESPDist = v end)
+	Section("KAMERA")
+	Toggle("Ubah FOV", S.FOVOn, function(v) S.FOVOn = v end)
+	Slider("FOV", 60, 120, S.FOV, function(v) S.FOV = v end)
+end
+
+local function BuildMovement()
+	Clear()
+	Section("GERAKAN")
+	Toggle("Speed Hack", S.Speed, function(v) S.Speed = v end)
+	Slider("Speed", 16, 200, S.SpeedVal, function(v) S.SpeedVal = v end)
+	Toggle("Jump Boost", S.Jump, function(v) S.Jump = v end)
+	Slider("Jump Power", 50, 300, S.JumpVal, function(v) S.JumpVal = v end)
+	Section("FLY / NOCLIP")
+	Toggle("Fly (WASD + Space/Ctrl)", S.Fly, function(v) S.Fly = v if not v then StopFly() end end)
+	Slider("Fly Speed", 20, 200, S.FlySpeed, function(v) S.FlySpeed = v end)
+	Toggle("Noclip", S.Noclip, function(v) S.Noclip = v end)
+	Label(Row(50), "Fly/Noclip/Speed sebatas sisi klien - kalau map ini mengecek posisi/kecepatan di server, karakter bisa ketarik balik. ESP dan Auto Interact lebih aman dipakai terus-menerus.",
+		UDim2.new(1, -24, 1, 0), UDim2.new(0, 12, 0, 0), 12, T.Sub).TextWrapped = true
+end
+
+local function BuildAuto()
+	Clear()
+	Section("AUTO INTERACT (ProximityPrompt)")
+	Toggle("Auto Interact", S.AutoInteract, function(v) S.AutoInteract = v end)
+	Choice("Jenis", {"Semua", "Makan", "Minum", "Berburu"}, S.InteractMode, function(i) S.InteractMode = i end)
+	Slider("Jarak Jangkau (studs)", 6, 40, S.InteractDist, function(v) S.InteractDist = v end)
+	Toggle("Geser otomatis kalau sedikit di luar jangkauan", S.AutoWalk, function(v) S.AutoWalk = v end)
+	Section("LAINNYA")
+	Toggle("Anti-AFK", S.AntiAFK, function(v) S.AntiAFK = v end)
+end
+
+local function BuildAntiLag()
+	Clear()
+	Section("GRAFIK")
+	Toggle("Matikan Blur/Bloom/DOF", S.NoPost, function(v) S.NoPost = v QueueAll() end)
+	Toggle("Matikan Shadow", S.NoShadows, function(v) S.NoShadows = v ApplyLighting() end)
+	Toggle("Kualitas Terendah", S.LowQuality, function(v) S.LowQuality = v ApplyLighting() end)
+	Toggle("Matikan Partikel", S.NoParticles, function(v) S.NoParticles = v QueueAll() end)
+	Section("LAINNYA")
+	Toggle("Sembunyikan Pemain Lain (nonaktifkan Player ESP dulu)", S.HideOthers, function(v) S.HideOthers = v ApplyHide() end)
+	Toggle("FPS Unlocker", S.FPSUnlock, function(v) S.FPSUnlock = v ApplyFps() end)
+	Slider("FPS Cap (0=Unlim)", 0, 360, S.FPSCap, function(v) S.FPSCap = v ApplyFps() end)
+end
+
+local function BuildScan()
+	Clear()
+	Section("SCAN")
+	Label(Row(66), "Game ini saya kenali dari deskripsi publiknya, bukan dari video Anda. Kalau Auto Interact atau ESP meleset, tekan tombol di bawah lalu kirim file-nya ke saya.",
+		UDim2.new(1, -24, 1, 0), UDim2.new(0, 12, 0, 0), 12, T.Sub).TextWrapped = true
+	Btn("Export Info (leaderstats, prompt, remote)", function() task.spawn(Export) end)
+end
+
+local ConfigNameBox
+local function BuildConfig()
+	Clear()
+	Section("CONFIG")
+	ConfigNameBox = Box("default", "Nama config")
+	Btn("Save Config", function() Save(ConfigNameBox.Text) end)
+	Btn("Load Config", function() Load(ConfigNameBox.Text, CurrentBuild) end)
+	Btn("Delete Config", function()
+		local path = CfgPath(ConfigNameBox.Text)
+		local ok = pcall(function() delfile(path) end)
+		Notif(ok and "Dihapus" or "Gagal hapus")
+	end)
+	Section("SAVED")
+	local ok, files = pcall(function() return listfiles(ConfigFolder) end)
+	if ok then
+		for _, f in ipairs(files) do
+			local n = f:match("([^/\\]+)%.json$")
+			if n then Btn(n, function() ConfigNameBox.Text = n end) end
+		end
+	end
+end
+
+local tabs = {}
+local function Tab(name, y, icon, build)
+	local b = New("TextButton", {Size = UDim2.new(1, 0, 0, 38), Position = UDim2.new(0, 0, 0, y),
+		BackgroundColor3 = T.Row, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, BorderSizePixel = 0}, Side)
+	Corner(b)
+	local bar = New("Frame", {Size = UDim2.new(0, 3, 0, 18), Position = UDim2.new(0, 3, 0.5, -9), BackgroundColor3 = T.Text, BorderSizePixel = 0, Visible = false}, b)
+	Corner(bar, UDim.new(1, 0))
+	Label(b, icon, UDim2.new(0, 24, 1, 0), UDim2.new(0, 14, 0, 0), 15, T.Text, Enum.Font.GothamBold)
+	Label(b, name, UDim2.new(1, -50, 1, 0), UDim2.new(0, 46, 0, 0), 14)
+	tabs[#tabs + 1] = {b = b, bar = bar}
+	local function open()
+		PageTitle.Text = name
+		CurrentBuild = build
+		build()
+		for _, t in ipairs(tabs) do
+			t.bar.Visible = t.b == b
+			Tw(t.b, 0.15, {BackgroundTransparency = t.b == b and 0.55 or 1})
+		end
+	end
+	b.MouseButton1Click:Connect(open)
+	return open
+end
+
+local openFirst = Tab("Visual", 46, "👁", BuildVisual)
+Tab("Movement", 90, "🏃", BuildMovement)
+Tab("Auto", 134, "🍖", BuildAuto)
+Tab("Anti Lag", 178, "⚡", BuildAntiLag)
+Tab("Scan", 222, "🛠", BuildScan)
+Tab("Config", 266, "💾", BuildConfig)
+openFirst()
+
+UIS.InputBegan:Connect(function(i, typing)
+	if typing then return end
+	if i.KeyCode == Enum.KeyCode.RightControl then
+		S.Panel = not S.Panel
+		Main.Visible = S.Panel
+	end
+end)
+
+Notif("BZX Feral siap")
