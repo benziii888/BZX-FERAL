@@ -824,7 +824,9 @@ local function tickAutoFlee()
 end
 
 -- ========== TAB BUILDERS ==========
-local function BuildAutomation()
+local BuildAutomation, BuildEscape, BuildVisuals, BuildMovement, BuildPerf
+
+BuildAutomation = function()
 	Clear()
 	Section("AUTO AMBER")
 	Toggle("Auto Amber", S.AutoAmber, function(v)
@@ -858,7 +860,7 @@ local function BuildAutomation()
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
 end
 
-local function BuildEscape()
+BuildEscape = function()
 	Clear()
 	Section("AUTO ESCAPE")
 	Toggle("Auto Escape", S.AutoEscape, function(v)
@@ -888,7 +890,7 @@ local function BuildEscape()
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
 end
 
-local function BuildVisuals()
+BuildVisuals = function()
 	Clear()
 	Section("CHARACTER")
 	Toggle("Headless", S.Headless, function(v) S.Headless = v end)
@@ -905,7 +907,7 @@ local function BuildVisuals()
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
 end
 
-local function BuildMovement()
+BuildMovement = function()
 	Clear()
 	Section("MOVEMENT")
 	Toggle("Speed", S.Speed, function(v) S.Speed = v end)
@@ -925,7 +927,7 @@ local function BuildMovement()
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
 end
 
-local function BuildPerf()
+BuildPerf = function()
 	Clear()
 	Section("PERFORMANCE")
 	Toggle("Disable Particles", S.Particles, function(v) S.Particles = v end)
@@ -948,6 +950,10 @@ Tab("Escape", 80, "E", "🏃")
 Tab("Visuals", 118, "V", "👁")
 Tab("Movement", 156, "M", "💨")
 Tab("Performance", 194, "P", "⚙")
+
+-- ========== INIT ==========
+CurrentBuild = BuildAutomation
+BuildAutomation()
 
 -- ========== FLY / SPEED ==========
 function StartFly()
